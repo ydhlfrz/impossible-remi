@@ -7,7 +7,7 @@ export function makeNotifier(env, fetchFn = globalThis.fetch) {
   return async (code, v) => {
     const started = Date.now();
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 700);
+    const t = setTimeout(() => ctrl.abort(), 200);
 
     try {
       const r = await fetchFn(
