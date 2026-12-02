@@ -1582,7 +1582,7 @@ const hintFor = loc => { const w = W(loc, 0, 0); return { x: w.x, z: w.z }; };
 const isPlayPhase = ph => ph === 'draw' || ph === 'discard' || ph === 'pluck';
 
 function onlineStart(p, api) {
-  ONLINE = { api, code: p.code, round: 0, offset: 0, view: null, avatars: {}, lastSeq: null };
+  ONLINE = { api, code: p.code, round: 0, offset: 0, view: null, avatars: {}, lastSeq: null, botFxQ: [], botFxBusy: false, botFxActive: false };
   anim = false; dealt = false; dealing = false; revealCards = false; hover = null; hoverPool = null;
   resetEatSelection(); clearCards(); cardCanon.clear();
   P.forEach(q => { q.hand = []; q.melds = []; q.pluckedCards = []; q.done = false; q.remi = false; q.score = 0; });
@@ -1605,6 +1605,51 @@ function onlineMsg(v) {
   if (me.done) return msg(tr('msg.remiWait', { name: me.name }));
   if (v.cur === v.you) return msg(phase === 'draw' ? tr('msg.yourTurn') : phase === 'discard' ? tr('msg.discard') + (P[0].hand.length === 1 ? tr('msg.discardClose') : '') : tr('msg.pluck'));
   msg(tr('online.waiting', { name: v.seats[v.cur].name }));
+}
+// Satu efek event server -> suara, log, skor melayang, banner, titik awal animasi.
+// Dipakai langsung untuk event sendiri & event penting, atau dijeda lewat antrean bot (pumpBotFx).
+function playEventFx(e, info) {
+  const ui = eventToUi(e, info);
+  if (!ui) return;
+  if (ui.spawn && ui.spawn.loc !== 0) {
+    spawnHint[ui.spawn.id] = hintFor(ui.spawn.loc);
+    // View akhir sudah diterapkan, jadi kartu buangan sudah ada di pool: pindahkan
+    // mesh-nya kembali ke kursi bot supaya terlihat terbang ke pool (layout akan
+    // mengembalikannya ke posisi pool lewat lerp di tick()).
+    if (typeof cache !== 'undefined' && cache[ui.spawn.id] && cache[ui.spawn.id].position) {
+      const sh = hintFor(ui.spawn.loc);
+      cache[ui.spawn.id].position.set(sh.x, 0.1, sh.z);
+    }
+  }
+  if (ui.sound) SND.play(ui.sound);
+  if (ui.log) logEv(ui.log.sys ? -1 : ui.log.loc, tr(ui.log.key, ui.log.vars));
+  if (ui.pop) { const w = W(ui.pop.loc, 0, 0); pop(ui.pop.text, w.x, w.z, ui.pop.neg ? 1 : 0); }
+  if (ui.banner) banner(tr(ui.banner.key, ui.banner.vars));
+}
+
+// Gerakan bot di mode online: server menjalankan giliran bot tanpa jeda (tick),
+// jadi satu sync bisa membawa beberapa gerakan bot sekaligus. Supaya tidak
+// muncul serentak seperti tadi, efek bot (bukan pemain sendiri) diantrekan dan
+// dimainkan berurutan dengan jeda ~750ms — mirip jeda bot offline
+// (bot() 1000ms, botDisc() 1100ms). Keadaan meja (view) sudah diterapkan
+// langsung, jadi giliran pemain tetap bisa dimainkan; yang dijeda hanya
+// efeknya: suara, baris log, skor melayang, dan animasi kartu buangan.
+function pumpBotFx() {
+  if (!ONLINE || ONLINE.botFxBusy) return;
+  const next = (ONLINE.botFxQ || []).shift();
+  if (!next) {
+    if (ONLINE.botFxActive) { // antrean habis: kembalikan pesan giliran yang benar
+      ONLINE.botFxActive = false;
+      if (ONLINE.view && isPlayPhase(ONLINE.view.phase)) onlineMsg(ONLINE.view);
+    }
+    return;
+  }
+  ONLINE.botFxBusy = true; ONLINE.botFxActive = true;
+  const on = ONLINE; // timer milik antrean ini: abaikan bila pemain sudah keluar/masuk lagi
+  if (!pending) msg(tr('online.waiting', { name: next.info.names[next.e.seat] }));
+  playEventFx(next.e, next.info);
+  render();
+  after(750, () => { if (ONLINE !== on) return; on.botFxBusy = false; pumpBotFx(); });
 }
 function onlineApply(p) {
   if (!ONLINE) return;
@@ -1642,14 +1687,14 @@ function onlineApply(p) {
   if (phase !== 'draw' && phase !== 'discard') meldMode = false;
   if (newRound) { dealing = true; selectedHandCards = []; meldMode = false; }
   const info = { you: v.you, names: v.seats.map(s => s.name), target: v.target };
-  for (const e of p.events || []) { // suara, log, skor melayang, banner, dan titik awal animasi
-    const ui = eventToUi(e, info);
-    if (!ui) continue;
-    if (ui.spawn && ui.spawn.loc !== 0) spawnHint[ui.spawn.id] = hintFor(ui.spawn.loc);
-    if (ui.sound) SND.play(ui.sound);
-    if (ui.log) logEv(ui.log.sys ? -1 : ui.log.loc, tr(ui.log.key, ui.log.vars));
-    if (ui.pop) { const w = W(ui.pop.loc, 0, 0); pop(ui.pop.text, w.x, w.z, ui.pop.neg ? 1 : 0); }
-    if (ui.banner) banner(tr(ui.banner.key, ui.banner.vars));
+  if (!ONLINE.botFxQ) ONLINE.botFxQ = [];
+  // Event sendiri & event penting (ronde, remi, akhir ronde, tanpa kursi) langsung
+  // dimainkan; gerakan bot (kursi lain) masuk antrean pumpBotFx supaya berurutan.
+  if (newRound) ONLINE.botFxQ = []; // ronde baru: buang sisa efek bot ronde lama
+  const BOT_FX = new Set(['draw', 'eat', 'meld', 'discard', 'pluck', 'timeout', 'autopilot', 'takeover']);
+  for (const e of p.events || []) {
+    if (e.seat != null && e.seat !== v.you && BOT_FX.has(e.type)) { ONLINE.botFxQ.push({ e, info }); continue; }
+    playEventFx(e, info);
   }
   render();
   dealing = false;
@@ -1662,6 +1707,7 @@ function onlineApply(p) {
     const mm = melds(P[0].hand, hasMeld(P[0])).find(x => x.includes(card));
     if (mm) promptMeldOption(P[0], tr('meld.drawn', { card: cs(card) }), () => onlineSend({ type: 'meld', cards: mm.map(c => c.id) }), null);
   }
+  pumpBotFx();
 }
 function showOnlineResult(v) {
   const res = v.result, ov = $('ov');
