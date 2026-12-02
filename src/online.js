@@ -105,7 +105,7 @@ export function initOnline(hooks) {
         if (r.needsConfirm) { mode = 'login'; renderAuth(); return authMsg('auth.confirmSent', true); }
       } else await auth.signIn({ email, password });
       user = await net.me(); $('authPass').value = ''; authMsg(''); openLobby();
-    } catch (e) { authMsg('auth.err.' + (['invalid_credentials', 'email_not_confirmed', 'user_already_exists', 'weak_password', 'rate', 'email', 'network'].includes(e.code) ? e.code : 'generic')); }
+    } catch (e) { const _code = (e && e.code) || 'nocode'; const _known = ['invalid_credentials', 'email_not_confirmed', 'user_already_exists', 'weak_password', 'rate', 'email', 'network'].includes(_code) ? _code : 'generic'; authMsg('auth.err.' + _known); if (_known === 'generic') { const el = $('authMsg'); el.textContent += ' [debug: ' + _code + ' / ' + String((e && e.message) || e) + ']'; } }
     finally { $('authGo').disabled = false; }
   };
   $('authForgot').onclick = async () => {
