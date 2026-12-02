@@ -23,11 +23,19 @@ const pickTarget = t => { t = Number(t); if (!TARGETS.includes(t)) throw E(400, 
 const pickLevel = l => (LEVELS.includes(l) ? l : 'medium');
 
 async function setActive(ctx, uid, code) { const u = await ctx.store.get(userKey(uid)); if (u) { u.activeRoom = code; await ctx.store.set(userKey(uid), u); } }
+// Satu putaran: muat semua profil yang dibutuhkan sekaligus (paralel), lalu tulis sekaligus.
+// Masih get+set per pemain karena tidak ada RPC gabungan tanpa migrasi DB — lihat afterEngine.
+async function setActiveMany(ctx, uids, code) {
+  const users = await Promise.all(uids.map(uid => ctx.store.get(userKey(uid))));
+  await Promise.all(users.map((u, i) => (u ? ctx.store.set(userKey(uids[i]), { ...u, activeRoom: code }) : Promise.resolve())));
+}
 const loadRoom = (ctx, code) => ctx.store.get(roomKey(code));
 async function saveRoom(ctx, room) {
   room.v++; room.lastAct = ctx.now();
   await ctx.store.set(roomKey(room.code), room, ROOM_TTL);
-  if (ctx.notify) await ctx.notify(room.code, room.v); // dorong "ada perubahan" ke klien (isi game tetap lewat sync berotorisasi)
+  // Notifikasi bersifat fire-and-forget: jangan ditunggu — kegagalan / lambatnya
+  // broadcast tidak boleh menahan jawaban aksi pemain (dulu: await + timeout 700 ms).
+  if (ctx.notify) { try { const r = ctx.notify(room.code, room.v); if (r && typeof r.catch === 'function') r.catch(() => {}); } catch (e) {} }
 }
 function pushEvents(room, list) { for (const e of list) room.events.push({ seq: ++room.seq, e }); if (room.events.length > 300) room.events.splice(0, room.events.length - 300); }
 
@@ -40,7 +48,10 @@ function startGame(ctx, room) {
 async function afterEngine(ctx, room) {
   if (room.status === 'playing' && room.game.phase === 'gameover') {
     room.status = 'finished';
-    for (const s of room.game.seats) if (s.uid) await setActive(ctx, s.uid, null);
+    // Dulu: get+set berurutan per pemain. Sekarang: satu putaran paralel.
+    // (Satu RPC gabungan belum dimungkinkan tanpa migrasi DB — store kv hanya
+    // menyediakan get/set per kunci; lihat supabase/schema.sql.)
+    await setActiveMany(ctx, room.game.seats.filter(s => s.uid).map(s => s.uid), null);
   }
 }
 function payloadFor(ctx, room, user, since = 0) {
@@ -50,8 +61,15 @@ function payloadFor(ctx, room, user, since = 0) {
     lobby: { public: room.public, target: room.target, level: room.level, hasPassword: !!room.pw, startAt: room.startAt, members: room.members.map(m => m && { uid: m.uid, name: m.name, avatar: m.avatar }) }
   };
   if (room.game && seat >= 0) {
-    out.view = viewFor(room.game, seat, now);
-    out.events = since > 0 ? room.events.filter(x => x.seq > since).map(x => ({ seq: x.seq, ...eventsFor([x.e], seat)[0] })) : [];
+    // Delta sync: klien yang sudah punya semua event (since >= seq) tidak perlu
+    // view penuh lagi — cukup penanda unchanged. Klien tanpa since (0) atau yang
+    // ketinggalan tetap mendapat view penuh seperti dulu (kompatibel ke belakang).
+    if (since > 0 && room.seq <= since) {
+      out.unchanged = true; out.view = null; out.events = [];
+    } else {
+      out.view = viewFor(room.game, seat, now);
+      out.events = since > 0 ? room.events.filter(x => x.seq > since).map(x => ({ seq: x.seq, ...eventsFor([x.e], seat)[0] })) : [];
+    }
   }
   return out;
 }
@@ -136,7 +154,7 @@ export async function syncRoom(ctx, user, codeIn, since = 0) {
     const idle2 = ctx.now() - (room.lastAct || room.createdAt);
     if ((room.status === 'playing' && idle2 > PLAY_IDLE_MS) || (room.status === 'lobby' && idle2 > LOBBY_IDLE_MS)) {
       room.status = 'abandoned'; changed = true; // tidak ada aktivitas: batalkan & bebaskan pemain
-      for (const m of room.members) if (m) await setActive(ctx, m.uid, null);
+      await setActiveMany(ctx, room.members.filter(Boolean).map(m => m.uid), null);
     } else if (room.status === 'lobby' && room.public && room.startAt && ctx.now() >= room.startAt) { startGame(ctx, room); changed = true; } // pencarian lawan: isi bot
     else if (room.status === 'playing') {
       const ev = tick(room.game, ctx.now());

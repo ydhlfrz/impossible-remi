@@ -54,11 +54,14 @@ export class Net {
   }
 }
 
-// Klien satu ruang: sync digerakkan notifikasi push (Supabase Realtime) + pewaktu batas waktu giliran + polling cadangan.
+// Klien satu ruang: sync digerakkan notifikasi push (Supabase Realtime) + pewaktu batas waktu giliran.
+// Saat realtime hidup, TIDAK ada polling berkala: sync hanya dipicu broadcast (kick),
+// batas waktu giliran, atau watchdog 15 dtk (jaga-jaga kalau ada broadcast yang hilang).
+// Polling berkala hanya dipakai saat realtime tidak tersambung (live === false).
 export class RoomClient {
-  constructor({ net, code, onUpdate, realtime, pollMs = 1200, fallbackMs = 1500, fastMs = 800, backoffMs = 1000 }) {
-    Object.assign(this, { net, code, onUpdate, realtime, pollMs, fallbackMs, fastMs, backoffMs });
-    this.alive = false; this.since = 0; this.handled = 0; this.busy = false; this.again = false; this.fails = 0; this.live = false; this.timer = null; this.ch = null;
+  constructor({ net, code, onUpdate, realtime, pollMs = 1200, fallbackMs = 1500, fastMs = 800, backoffMs = 1000, watchdogMs = 15000 }) {
+    Object.assign(this, { net, code, onUpdate, realtime, pollMs, fallbackMs, fastMs, backoffMs, watchdogMs });
+    this.alive = false; this.since = 0; this.handled = 0; this.busy = false; this.again = false; this.fails = 0; this.live = false; this.timer = null; this.ch = null; this.lastView = null;
   }
   start() {
     this.alive = true;
@@ -92,7 +95,7 @@ export class RoomClient {
     this.busy = true;
     try {
       const p = await this.net.sync(this.code, this.since);
-      this.fails = 0; this.deliver(p); this.schedule(p);
+      this.fails = 0; if (p.view) this.lastView = p.view; this.deliver(p); this.schedule(p);
     } catch (e) {
       this.fails++;
       if ([401, 403, 404].includes(e.status)) { this.onUpdate({ error: e.code || 'error', status: e.status }); this.stop(); }
@@ -103,10 +106,21 @@ export class RoomClient {
     if (!this.alive) return;
     clearTimeout(this.timer);
     if (p.status === 'finished' || p.status === 'abandoned') return;
-    let d = this.live ? this.fallbackMs : this.pollMs;
-    const v = p.view;
-    if (v && v.deadline) d = Math.min(d, Math.max(300, v.deadline - p.serverNow + 200)); // bangun tepat setelah batas waktu (server menegakkan timer saat sync)
-    if (v && v.cur === v.you && !this.live) d = Math.min(d, this.fastMs);
+    const v = p.view || this.lastView; // sync delta (unchanged) tidak membawa view; pakai view terakhir untuk deadline
+    if (v) this.lastView = v;
+    const now = p.serverNow ?? (v && v.serverNow) ?? 0;
+    let d = null;
+    if (v && v.deadline) d = Math.max(300, v.deadline - now + 200); // bangun tepat setelah batas waktu (server menegakkan timer saat sync)
+    if (this.live) {
+      // Realtime hidup: tanpa polling berkala. Bangun hanya saat broadcast (kick),
+      // setelah batas waktu giliran, atau watchdog 15 dtk bila ada broadcast yang hilang.
+      d = d == null ? this.watchdogMs : Math.min(d, this.watchdogMs);
+    } else {
+      // Realtime mati: polling adalah satu-satunya transport.
+      let base = this.pollMs;
+      if (v && v.cur === v.you) base = Math.min(base, this.fastMs);
+      d = d == null ? base : Math.min(d, base);
+    }
     this.timer = setTimeout(() => this.kick(), d);
   }
 }

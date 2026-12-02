@@ -19,7 +19,7 @@ const cfg = [0, 1, 2, 3].map(i => ({ uid: 'u' + i, name: 'P' + i, avatar: i }));
 const mkGame = (seed = 5) => { const st = createGame({ seats: cfg, seed }); st.starter = 0; begin(st, 1000); return st; };
 
 const make = () => new Function('mapView', 'eventToUi', 'melds', `
-  let phase='init', cur=0, deck=[], pool=[], plk=[], TARGET=0, roundNo=0, revealCards=false, dealt=false, dealing=false, selectedHandCards=[], meldMode=false, anim=false, hover=null, hoverPool=null, ONLINE=null;
+  let phase='init', cur=0, deck=[], pool=[], plk=[], TARGET=0, roundNo=0, revealCards=false, dealt=false, dealing=false, selectedHandCards=[], meldMode=false, anim=false, pending=false, hover=null, hoverPool=null, ONLINE=null;
   const P=[0,1,2,3].map(()=>({name:'',hand:[],melds:[],pluckedCards:[],score:0,done:false,remi:false,avatar:null,avatarImg:null}));
   const AVATARS=['a0','a1','a2','a3','a4','a5','a6','a7','a8','a9','a10','a11'];
   const rec={snd:[],log:[],pop:[],ban:[],msgs:[],anims:[],dealingAt:[],prompts:[],results:0,hidden:0};
@@ -32,7 +32,7 @@ const make = () => new Function('mapView', 'eventToUi', 'melds', `
   function resetEatSelection(){selectedHandCards=[];meldMode=false} function clearCards(){} function backToMenu(){} function applyProfile(){}
   ${['canon', 'hintFor', 'isPlayPhase'].map(constSrc).join('\n')}
   ${['onlineStart', 'onlineMsg', 'onlineApply', 'onlineSend'].map(fnSrc).join('\n')}
-  return { P, rec, spawnHint, st: () => ({ phase, cur, deck, pool, plk, TARGET, roundNo, revealCards, dealt, dealing, anim, ONLINE, selectedHandCards, meldMode }),
+  return { P, rec, spawnHint, st: () => ({ phase, cur, deck, pool, plk, TARGET, roundNo, revealCards, dealt, dealing, anim, pending, ONLINE, selectedHandCards, meldMode }),
     setSel: v => { selectedHandCards = v; }, onlineStart, onlineApply, onlineSend };
 `)(mapView, eventToUi, melds);
 
@@ -95,11 +95,23 @@ const fakeApi = (reply) => { const calls = []; return { calls, send: async a => 
   st.seats[0].hand = st.seats[0].hand.filter(c => c.id !== card.id); g.onlineApply({ view: viewFor(st, 0, 3), events: [] });
   ok('kartu terpilih yang hilang dari tangan dibuang dari seleksi', g.st().selectedHandCards.length, 0); }
 
+// ---------- 5b. sync delta: seq sama -> tidak render ulang ----------
+{ const st = mkGame(), g = make(); g.onlineStart({ code: 'A' }, fakeApi({}));
+  const v = viewFor(st, 0, 1);
+  g.onlineApply({ seq: 3, serverNow: 1, view: v, events: [] });
+  const renders = g.rec.anims.length;
+  g.onlineApply({ seq: 3, serverNow: 2, view: v, events: [] });
+  ok('sync delta: seq sama -> tidak render ulang', g.rec.anims.length, renders);
+  g.onlineApply({ seq: 4, serverNow: 3, view: v, events: [] });
+  ok('seq baru -> render lagi', g.rec.anims.length > renders, true); }
+
 // ---------- 6. mengirim aksi ----------
 { const g = make(), api = fakeApi({ ok: true }); g.onlineStart({ code: 'A' }, api);
   const a = g.onlineSend({ type: 'draw' }), b = g.onlineSend({ type: 'draw' }); await Promise.all([a, b]);
   ok('klik ganda: hanya satu aksi dikirim', api.calls.length, 1);
-  ok('selama menunggu server input dikunci, sesudahnya dibuka', [g.rec.anims[g.rec.anims.length - 2], g.st().anim], [true, false]);
+  // Perilaku lama (input dibekukan via anim selama menunggu server) sengaja diubah:
+  // sekarang hanya 'pending' yang mencegah klik ganda, anim lokal tidak disentuh.
+  ok('selama menunggu server input tidak dibekukan (anim tetap false), sesudahnya pending bersih', [g.st().anim, g.st().pending], [false, false]);
   const g2 = make(); g2.onlineStart({ code: 'A' }, fakeApi({ ok: false, error: 'invalid_eat' })); await g2.onlineSend({ type: 'eat' });
   ok('galat aturan ditampilkan dengan teksnya', g2.rec.msgs.at(-1), '«online.err.invalid_eat»');
   const g3 = make(); g3.onlineStart({ code: 'A' }, fakeApi({ ok: false, error: 'aneh' })); await g3.onlineSend({ type: 'x' });
