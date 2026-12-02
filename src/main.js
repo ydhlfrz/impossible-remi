@@ -30,6 +30,7 @@ let phase = 'init';
 let starter = 0;
 let plk = [];
 let anim = false;
+let pending = false; // aksi online sedang dikirim ke server (mencegah klik ganda); BUKAN animasi lokal — input tidak dibekukan selama pending
 let dealt = false;
 let dealing = false;
 let hover = null;
@@ -913,6 +914,11 @@ function updatePlayerSprites() {
     const ps = playerSprites[i], g = ps.ctx;
     const turn = i == cur && phase != 'over' && phase != 'deal';
     ps.sprite.visible = true;
+    // Jangan gambar ulang tekstur kanvas bila tidak ada yang berubah
+    // (nama/skor/tangan/giliran/avatar sama) — dulu digambar ulang tiap render.
+    const sig = [p.name, p.score, p.hand.length, getPlayerMeldScore(p), p.avatar, !!p.avatarImg, turn, phase].join('|');
+    if (ps.sig === sig) return;
+    ps.sig = sig;
     g.clearRect(0, 0, 256, 128);
     g.fillStyle = turn ? 'rgba(18,52,36,.96)' : 'rgba(14,26,22,.86)';
     g.beginPath(); g.roundRect(6, 8, 244, 112, 20); g.fill();
@@ -1576,7 +1582,7 @@ const hintFor = loc => { const w = W(loc, 0, 0); return { x: w.x, z: w.z }; };
 const isPlayPhase = ph => ph === 'draw' || ph === 'discard' || ph === 'pluck';
 
 function onlineStart(p, api) {
-  ONLINE = { api, code: p.code, round: 0, offset: 0, view: null, avatars: {} };
+  ONLINE = { api, code: p.code, round: 0, offset: 0, view: null, avatars: {}, lastSeq: null };
   anim = false; dealt = false; dealing = false; revealCards = false; hover = null; hoverPool = null;
   resetEatSelection(); clearCards(); cardCanon.clear();
   P.forEach(q => { q.hand = []; q.melds = []; q.pluckedCards = []; q.done = false; q.remi = false; q.score = 0; });
@@ -1601,7 +1607,15 @@ function onlineMsg(v) {
   msg(tr('online.waiting', { name: v.seats[v.cur].name }));
 }
 function onlineApply(p) {
-  if (!ONLINE || !p.view) return;
+  if (!ONLINE) return;
+  // Jam server selalu ikut di payload (termasuk sync delta tanpa view): pakai untuk
+  // offset timer agar hitung mundur tidak meleset selama watchdog 15 dtk.
+  if (typeof p.serverNow === 'number') ONLINE.offset = p.serverNow - Date.now();
+  if (!p.view) return;
+  // Delta sync: server mengembalikan seq yang sama bila tidak ada perubahan —
+  // jangan petakan ulang & render ulang meja 3D (dulu: render penuh tiap ~1,2 dtk).
+  if (typeof p.seq === 'number' && ONLINE.lastSeq === p.seq) return;
+  ONLINE.lastSeq = p.seq;
   const v = p.view, m = mapView(v);
   const wasMine = !!ONLINE.view && ONLINE.view.cur === ONLINE.view.you && isPlayPhase(ONLINE.view.phase);
   ONLINE.offset = v.serverNow - Date.now();
@@ -1667,22 +1681,31 @@ function showOnlineResult(v) {
 }
 function hideOnlineResult() { const ov = $('ov'); if (ov && ONLINE) ov.style.display = 'none'; }
 async function onlineSend(action) {
-  if (!ONLINE || anim) return; // anim = menunggu jawaban server (mencegah klik ganda)
-  anim = true; render();
+  // Dulu: anim=true membekukan SEMUA input sampai server membalas (1-3 dtk).
+  // Sekarang: hanya 'pending' yang mencegah klik ganda untuk aksi yang sama;
+  // anim (animasi lokal) tidak disentuh, jadi meja tetap bisa diklik dan aksi
+  // berikutnya tidak tertahan oleh jawaban server. Server tetap otoritatif:
+  // jawaban aksi (atau sync berikutnya) me-render ulang dari view server.
+  if (!ONLINE || pending) return;
+  pending = true; msg(tr('online.pending')); render();
   try {
     const r = await ONLINE.api.send(action);
     if (r && r.ok === false) { const k = 'online.err.' + r.error, t = tr(k); msg(t === k ? tr('online.err.generic') : t); }
   } catch (e) { msg(tr('online.reconnecting')); }
-  finally { anim = false; if (ONLINE) render(); }
+  finally { pending = false; if (ONLINE) render(); }
 }
+let lastTmrText = null; // cache teks timer terakhir: DOM hanya ditulis saat detik yang tampil berubah
 setInterval(() => { // hitung mundur batas waktu giliran / jeda antar ronde
   if (!ONLINE || !ONLINE.view) return;
   const v = ONLINE.view;
+  const rem = v.deadline ? Math.max(0, Math.ceil((v.deadline - (Date.now() + ONLINE.offset)) / 1000)) : null;
+  const text = rem == null ? '' : v.phase === 'between' ? tr('online.readyWait', { s: rem }) : isPlayPhase(v.phase) ? '⏱ ' + rem : '';
+  if (text === lastTmrText) return; // detik yang sama: tidak ada yang perlu ditulis ke DOM
+  lastTmrText = text;
   document.querySelectorAll('.tmr').forEach(el => { el.textContent = ''; });
   if (!v.deadline) return;
-  const rem = Math.max(0, Math.ceil((v.deadline - (Date.now() + ONLINE.offset)) / 1000));
-  if (v.phase === 'between') { const el = $('onTimer'); if (el) el.textContent = tr('online.readyWait', { s: rem }); }
-  else if (isPlayPhase(v.phase)) { const t = document.querySelector('.pl.on .tmr'); if (t) t.textContent = '⏱ ' + rem; }
+  if (v.phase === 'between') { const el = $('onTimer'); if (el) el.textContent = text; }
+  else if (isPlayPhase(v.phase)) { const t = document.querySelector('.pl.on .tmr'); if (t) t.textContent = text; }
 }, 250);
 $('leaveBtn').onclick = () => { if (ONLINE) ONLINE.api.leave(true); };
 
