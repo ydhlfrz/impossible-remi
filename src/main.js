@@ -1630,9 +1630,10 @@ function playEventFx(e, info) {
 // Gerakan bot di mode online: server menjalankan giliran bot tanpa jeda (tick),
 // jadi satu sync bisa membawa beberapa gerakan bot sekaligus. Supaya tidak
 // muncul serentak seperti tadi, efek bot (bukan pemain sendiri) diantrekan dan
-// dimainkan berurutan dengan jeda ~750ms — mirip jeda bot offline
-// (bot() 1000ms, botDisc() 1100ms). Keadaan meja (view) sudah diterapkan
-// langsung, jadi giliran pemain tetap bisa dimainkan; yang dijeda hanya
+// dimainkan berurutan dengan jeda ~1200ms — mirip jeda bot offline
+// (bot() 1000ms, botDisc() 1100ms), tapi sedikit lebih lambat supaya
+// gerakan bot benar-benar terlihat satu per satu. Keadaan meja (view) sudah
+// diterapkan langsung, jadi giliran pemain tetap bisa dimainkan; yang dijeda hanya
 // efeknya: suara, baris log, skor melayang, dan animasi kartu buangan.
 function pumpBotFx() {
   if (!ONLINE || ONLINE.botFxBusy) return;
@@ -1649,7 +1650,7 @@ function pumpBotFx() {
   if (!pending) msg(tr('online.waiting', { name: next.info.names[next.e.seat] }));
   playEventFx(next.e, next.info);
   render();
-  after(750, () => { if (ONLINE !== on) return; on.botFxBusy = false; pumpBotFx(); });
+  after(1200, () => { if (ONLINE !== on) return; on.botFxBusy = false; pumpBotFx(); });
 }
 function onlineApply(p) {
   if (!ONLINE) return;

@@ -35,9 +35,20 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-function send(res, status, body, type = 'application/json') {
-  res.writeHead(status, { 'content-type': type, 'cache-control': status === 200 ? 'public, max-age=3600' : 'no-store' });
+function send(res, status, body, type = 'application/json', cache = null) {
+  res.writeHead(status, { 'content-type': type, 'cache-control': cache ?? (status === 200 ? 'public, max-age=3600' : 'no-store') });
   res.end(body);
+}
+
+// Cache statis: HTML jangan pernah di-cache (isinya menunjuk bundle hasil build
+// terbaru — kalau di-cache, browser bisa menjalankan kode lama sampai 1 jam
+// setelah deploy). Aset Vite yang namanya mengandung hash build boleh di-cache
+// lama karena namanya berubah tiap build baru.
+function staticCache(target) {
+  const base = path.basename(target);
+  if (target.endsWith('.html')) return 'no-cache';
+  if (/-[A-Za-z0-9_-]{8}\./.test(base)) return 'public, max-age=31536000, immutable';
+  return 'public, max-age=3600';
 }
 
 async function serveStatic(req, res) {
@@ -56,7 +67,7 @@ async function serveStatic(req, res) {
   }
   try {
     const data = await fs.promises.readFile(target);
-    send(res, 200, data, MIME[path.extname(target).toLowerCase()] || 'application/octet-stream');
+    send(res, 200, data, MIME[path.extname(target).toLowerCase()] || 'application/octet-stream', staticCache(target));
   } catch {
     send(res, 404, 'not found', 'text/plain');
   }
