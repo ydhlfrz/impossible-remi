@@ -1,0 +1,27 @@
+# Fly.io — Impossible Remi (server WebSocket-nanti / HTTP tunggal: statis + /api/*).
+# Deploy dari GitHub: pilih repo ini, branch main. Jangan taruh secret di file ini.
+app = "impossible-remi"
+primary_region = "sin"
+
+[env]
+NODE_ENV = "production"
+
+[build]
+  # Build ARG dibakar ke bundle JS saat build (kunci anon Supabase, aman dipublikasikan).
+  # Isi nilainya di Fly dashboard (Build Arguments) atau: fly deploy --build-arg VITE_SUPABASE_URL=... --build-arg VITE_SUPABASE_ANON_KEY=...
+  [build.args]
+    VITE_SUPABASE_URL = ""
+    VITE_SUPABASE_ANON_KEY = ""
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 512

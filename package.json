@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:api": "node server/dev.mjs",
+    "start": "node server/fly.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node tools/test-rules.mjs && node tools/test-layout.mjs && node tools/test-i18n.mjs && node tools/test-flow.mjs && node tools/test-engine.mjs && node tools/test-jwt.mjs && node tools/test-supabase.mjs && node tools/test-client.mjs && node tools/test-online-main.mjs && node tools/test-net.mjs && node tools/test-server.mjs"
