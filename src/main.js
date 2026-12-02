@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { tr, setLang, getLang, applyI18n } from './i18n.js';
 import { DECK_X, CARD_SIZES, BOT_MELD_K, tableHalfW, seatX, deckX, poolLayout, handSpacing, meldStep } from './layout.js';
-import { mapView, eventToUi } from './viewmap.js';
+import { mapView, eventToUi, PH, toLocal } from './viewmap.js';
 import { initOnline } from './online.js';
 import * as SND from './audio.js';
 import { val, melds, eatMeld, eatTargets, canManualMeldCards, canDiscCard } from './rules.js';
@@ -1582,7 +1582,7 @@ const hintFor = loc => { const w = W(loc, 0, 0); return { x: w.x, z: w.z }; };
 const isPlayPhase = ph => ph === 'draw' || ph === 'discard' || ph === 'pluck';
 
 function onlineStart(p, api) {
-  ONLINE = { api, code: p.code, round: 0, offset: 0, view: null, avatars: {}, lastSeq: null, botFxQ: [], botFxBusy: false, botFxActive: false };
+  ONLINE = { api, code: p.code, round: 0, offset: 0, view: null, avatars: {}, lastSeq: null, botFxQ: [], botFxBusy: false, botFxActive: false, pendingFinal: null, lastEat: null };
   anim = false; dealt = false; dealing = false; revealCards = false; hover = null; hoverPool = null;
   resetEatSelection(); clearCards(); cardCanon.clear();
   P.forEach(q => { q.hand = []; q.melds = []; q.pluckedCards = []; q.done = false; q.remi = false; q.score = 0; });
@@ -1627,46 +1627,89 @@ function playEventFx(e, info) {
   if (ui.banner) banner(tr(ui.banner.key, ui.banner.vars));
 }
 
+// Satu event -> perubahan tampilan pada keadaan meja yang sedang ditampilkan
+// (bukan view akhir). Dipakai untuk gerakan sendiri (langsung, supaya kartu
+// sendiri terasa responsif) dan gerakan bot (satu per satu di antrean, supaya
+// draw/eat bot terlihat bertahap). Aturannya mengikuti mesin di engine.js:
+// draw: tumpukan -1, tangan +1 (bot: kartu pengganti tertutup, kartu asli tidak
+// boleh diketahui); eat: kartu yang diambil keluar dari pool; meld: tangan
+// berkurang sejumlah kartu seri dikurangi kartu hasil eat sebelumnya, seri
+// masuk ke melds; discard: tangan -1, pool + kartu; pluck: tangan -1, kartu
+// colok +1. Tidak ada yang ditebak: semua angka berasal dari event server.
+function applyEventStep(e, info) {
+  if (e.seat == null) return;
+  const loc = toLocal(e.seat, info.you), q = P[loc];
+  if (!q) return;
+  switch (e.type) {
+    case 'draw': {
+      if (deck.length) deck.pop();
+      if (e.own && e.own.card) q.hand.push(canon(e.own.card)); // kartu sendiri: asli
+      else q.hand.push(canon({ s: 0, r: 2, id: PH.hand(e.seat, q.hand.length) })); // kartu bot: tertutup
+      break;
+    }
+    case 'eat': {
+      for (const t of e.taken || []) { const i = pool.findIndex(c => c.id === t.id); if (i >= 0) pool.splice(i, 1); }
+      if (ONLINE) ONLINE.lastEat = { seat: e.seat, n: (e.taken || []).length };
+      break;
+    }
+    case 'meld': {
+      const taken = ONLINE && ONLINE.lastEat && ONLINE.lastEat.seat === e.seat ? ONLINE.lastEat.n : 0;
+      if (ONLINE) ONLINE.lastEat = null;
+      if (loc === 0) { for (const c of e.cards || []) { const i = q.hand.findIndex(h => h.id === c.id); if (i >= 0) q.hand.splice(i, 1); } }
+      else { const n = Math.max(0, (e.cards || []).length - taken); for (let k = 0; k < n && q.hand.length; k++) q.hand.pop(); }
+      q.melds.push((e.cards || []).map(canon));
+      break;
+    }
+    case 'discard': {
+      if (loc === 0) { const i = q.hand.findIndex(h => h.id === e.card.id); if (i >= 0) q.hand.splice(i, 1); }
+      else if (q.hand.length) q.hand.pop();
+      if (!e.closed && e.card) pool.push(canon(e.card));
+      break;
+    }
+    case 'pluck': {
+      if (q.hand.length) q.hand.pop();
+      if (loc === 0 && plk.length) plk.pop(); // baris colok pemain memakai array yang sama
+      q.pluckedCards.push(canon({ s: 0, r: 2, id: PH.plucked(e.seat, q.pluckedCards.length) }));
+      break;
+    }
+    default: break; // phase, remi, timeout, dsb: tidak ada perubahan tampilan yang perlu dilangkahkan
+  }
+}
+
 // Gerakan bot di mode online: server menjalankan giliran bot tanpa jeda (tick),
 // jadi satu sync bisa membawa beberapa gerakan bot sekaligus. Supaya tidak
-// muncul serentak seperti tadi, efek bot (bukan pemain sendiri) diantrekan dan
+// muncul serentak seperti tadi, gerakan bot (bukan pemain sendiri) diantrekan dan
 // dimainkan berurutan dengan jeda ~1200ms — mirip jeda bot offline
 // (bot() 1000ms, botDisc() 1100ms), tapi sedikit lebih lambat supaya
-// gerakan bot benar-benar terlihat satu per satu. Keadaan meja (view) sudah
-// diterapkan langsung, jadi giliran pemain tetap bisa dimainkan; yang dijeda hanya
-// efeknya: suara, baris log, skor melayang, dan animasi kartu buangan.
+// gerakan bot benar-benar terlihat satu per satu. Keadaan meja TIDAK langsung
+// dilompatkan ke view akhir: tiap langkah antrean menerapkan satu event ke
+// tampilan (draw: tumpukan -1 & tangan bot +1 kartu tertutup; eat: pool
+// berkurang; discard: kartu terbang dari kursi bot ke pool), lalu render().
+// Begitu antrean habis, view akhir diterapkan utuh supaya tidak ada selisih.
 function pumpBotFx() {
   if (!ONLINE || ONLINE.botFxBusy) return;
   const next = (ONLINE.botFxQ || []).shift();
   if (!next) {
-    if (ONLINE.botFxActive) { // antrean habis: kembalikan pesan giliran yang benar
+    if (ONLINE.botFxActive) { // antrean habis: sinkronkan ke view akhir, lalu pesan giliran yang benar
       ONLINE.botFxActive = false;
-      if (ONLINE.view && isPlayPhase(ONLINE.view.phase)) onlineMsg(ONLINE.view);
+      const pf = ONLINE.pendingFinal;
+      ONLINE.pendingFinal = null;
+      if (pf) { applyOnlineView(pf.m, pf.v, pf.newRound); finishOnlineApply(pf.events, pf.v, pf.wasMine); }
+      else if (ONLINE.view && isPlayPhase(ONLINE.view.phase)) onlineMsg(ONLINE.view);
     }
     return;
   }
   ONLINE.botFxBusy = true; ONLINE.botFxActive = true;
   const on = ONLINE; // timer milik antrean ini: abaikan bila pemain sudah keluar/masuk lagi
   if (!pending) msg(tr('online.waiting', { name: next.info.names[next.e.seat] }));
+  applyEventStep(next.e, next.info); // perubahan tampilan satu gerakan bot
   playEventFx(next.e, next.info);
   render();
   after(1200, () => { if (ONLINE !== on) return; on.botFxBusy = false; pumpBotFx(); });
 }
-function onlineApply(p) {
-  if (!ONLINE) return;
-  // Jam server selalu ikut di payload (termasuk sync delta tanpa view): pakai untuk
-  // offset timer agar hitung mundur tidak meleset selama watchdog 15 dtk.
-  if (typeof p.serverNow === 'number') ONLINE.offset = p.serverNow - Date.now();
-  if (!p.view) return;
-  // Delta sync: server mengembalikan seq yang sama bila tidak ada perubahan —
-  // jangan petakan ulang & render ulang meja 3D (dulu: render penuh tiap ~1,2 dtk).
-  if (typeof p.seq === 'number' && ONLINE.lastSeq === p.seq) return;
-  ONLINE.lastSeq = p.seq;
-  const v = p.view, m = mapView(v);
-  const wasMine = !!ONLINE.view && ONLINE.view.cur === ONLINE.view.you && isPlayPhase(ONLINE.view.phase);
-  ONLINE.offset = v.serverNow - Date.now();
-  const newRound = v.round !== ONLINE.round;
-  ONLINE.round = v.round; ONLINE.view = v;
+// Terapkan satu view server utuh ke tampilan (salinan yang sama seperti dulu di
+// onlineApply): tumpukan, pool, tangan/melds tiap pemain, fase, giliran, skor.
+function applyOnlineView(m, v, newRound) {
   TARGET = v.target; roundNo = v.round;
   deck = m.deck.map(canon); pool = m.pool.map(canon); plk = m.plk.map(canon);
   phase = m.phase; cur = m.cur; revealCards = m.reveal; dealt = true;
@@ -1687,27 +1730,65 @@ function onlineApply(p) {
   selectedHandCards = selectedHandCards.filter(c => P[0].hand.includes(c));
   if (phase !== 'draw' && phase !== 'discard') meldMode = false;
   if (newRound) { dealing = true; selectedHandCards = []; meldMode = false; }
-  const info = { you: v.you, names: v.seats.map(s => s.name), target: v.target };
-  if (!ONLINE.botFxQ) ONLINE.botFxQ = [];
-  // Event sendiri & event penting (ronde, remi, akhir ronde, tanpa kursi) langsung
-  // dimainkan; gerakan bot (kursi lain) masuk antrean pumpBotFx supaya berurutan.
-  if (newRound) ONLINE.botFxQ = []; // ronde baru: buang sisa efek bot ronde lama
-  const BOT_FX = new Set(['draw', 'eat', 'meld', 'discard', 'pluck', 'timeout', 'autopilot', 'takeover']);
-  for (const e of p.events || []) {
-    if (e.seat != null && e.seat !== v.you && BOT_FX.has(e.type)) { ONLINE.botFxQ.push({ e, info }); continue; }
-    playEventFx(e, info);
-  }
+}
+// Setelah view diterapkan: render, papan skor / pesan giliran, bunyi giliran,
+// dan tawaran seri bila kartu tarikan sendiri membentuk seri.
+function finishOnlineApply(events, v, wasMine) {
   render();
   dealing = false;
   if (v.phase === 'between' || v.phase === 'gameover') showOnlineResult(v);
   else { hideOnlineResult(); onlineMsg(v); }
   if (cur === 0 && isPlayPhase(phase) && !wasMine) SND.play('turn');
-  const drawn = (p.events || []).find(e => e.type === 'draw' && e.seat === v.you && e.own);
+  const drawn = (events || []).find(e => e.type === 'draw' && e.seat === v.you && e.own);
   if (drawn && phase === 'discard' && cur === 0) { // kartu tarikan bisa membentuk seri: tawarkan menurunkannya
     const card = canon(drawn.own.card);
     const mm = melds(P[0].hand, hasMeld(P[0])).find(x => x.includes(card));
     if (mm) promptMeldOption(P[0], tr('meld.drawn', { card: cs(card) }), () => onlineSend({ type: 'meld', cards: mm.map(c => c.id) }), null);
   }
+}
+function onlineApply(p) {
+  if (!ONLINE) return;
+  // Jam server selalu ikut di payload (termasuk sync delta tanpa view): pakai untuk
+  // offset timer agar hitung mundur tidak meleset selama watchdog 15 dtk.
+  if (typeof p.serverNow === 'number') ONLINE.offset = p.serverNow - Date.now();
+  if (!p.view) return;
+  // Delta sync: server mengembalikan seq yang sama bila tidak ada perubahan —
+  // jangan petakan ulang & render ulang meja 3D (dulu: render penuh tiap ~1,2 dtk).
+  if (typeof p.seq === 'number' && ONLINE.lastSeq === p.seq) return;
+  ONLINE.lastSeq = p.seq;
+  const v = p.view, m = mapView(v);
+  const wasMine = !!ONLINE.view && ONLINE.view.cur === ONLINE.view.you && isPlayPhase(ONLINE.view.phase);
+  ONLINE.offset = v.serverNow - Date.now();
+  const newRound = v.round !== ONLINE.round;
+  ONLINE.round = v.round; ONLINE.view = v;
+  const info = { you: v.you, names: v.seats.map(s => s.name), target: v.target };
+  if (!ONLINE.botFxQ) ONLINE.botFxQ = [];
+  if (newRound) ONLINE.botFxQ = []; // ronde baru: buang sisa efek bot ronde lama
+  const BOT_FX = new Set(['draw', 'eat', 'meld', 'discard', 'pluck', 'timeout', 'autopilot', 'takeover']);
+  const botEvents = (p.events || []).filter(e => e.seat != null && e.seat !== v.you && BOT_FX.has(e.type));
+  // Ada gerakan bot yang harus dilangkahkan (atau antrean lama belum habis):
+  // TAHAN tampilan di keadaan lama, simpan view akhir untuk diterapkan saat
+  // antrean habis. Gerakan sendiri tetap langsung terlihat (langkah + efeknya).
+  // Ronde baru dan sync pertama selalu langsung diterapkan utuh.
+  const hold = !newRound && dealt && (botEvents.length > 0 || ONLINE.botFxQ.length > 0);
+  if (hold) {
+    ONLINE.pendingFinal = { m, v, events: p.events || [], wasMine, newRound };
+    for (const e of p.events || []) {
+      if (botEvents.includes(e)) { ONLINE.botFxQ.push({ e, info }); continue; }
+      applyEventStep(e, info);
+      playEventFx(e, info);
+    }
+    selectedHandCards = selectedHandCards.filter(c => P[0].hand.includes(c));
+    render();
+    pumpBotFx();
+    return;
+  }
+  ONLINE.pendingFinal = null;
+  applyOnlineView(m, v, newRound);
+  // Event sendiri & event penting (ronde, remi, akhir ronde, tanpa kursi) langsung
+  // dimainkan; tidak ada gerakan bot yang antre di jalur ini.
+  for (const e of p.events || []) playEventFx(e, info);
+  finishOnlineApply(p.events || [], v, wasMine);
   pumpBotFx();
 }
 function showOnlineResult(v) {

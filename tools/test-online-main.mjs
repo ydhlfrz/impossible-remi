@@ -1,8 +1,8 @@
 // Menguji logika sambungan online di main.js: fungsi aslinya diekstrak dari sumber lalu dijalankan dengan pengganti (stub) DOM/3D.
 import fs from 'fs';
-import { mapView, eventToUi } from '../src/viewmap.js';
+import { mapView, eventToUi, PH, toLocal } from '../src/viewmap.js';
 import { melds } from '../src/rules.js';
-import { createGame, begin, act, viewFor, cardId, _test } from '../src/engine.js';
+import { createGame, begin, act, viewFor, eventsFor, cardId, _test } from '../src/engine.js';
 const src = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 let n = 0, bad = 0;
 const ok = (name, got, want = true) => { n++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('GAGAL:', name, '| dapat', JSON.stringify(got), '| harusnya', JSON.stringify(want)); } };
@@ -18,7 +18,7 @@ const C = (s, r) => ({ s, r, id: cardId(s, r) });
 const cfg = [0, 1, 2, 3].map(i => ({ uid: 'u' + i, name: 'P' + i, avatar: i }));
 const mkGame = (seed = 5) => { const st = createGame({ seats: cfg, seed }); st.starter = 0; begin(st, 1000); return st; };
 
-const make = () => new Function('mapView', 'eventToUi', 'melds', `
+const make = () => new Function('mapView', 'eventToUi', 'melds', 'PH', 'toLocal', `
   let phase='init', cur=0, deck=[], pool=[], plk=[], TARGET=0, roundNo=0, revealCards=false, dealt=false, dealing=false, selectedHandCards=[], meldMode=false, anim=false, pending=false, hover=null, hoverPool=null, ONLINE=null;
   const P=[0,1,2,3].map(()=>({name:'',hand:[],melds:[],pluckedCards:[],score:0,done:false,remi:false,avatar:null,avatarImg:null}));
   const AVATARS=['a0','a1','a2','a3','a4','a5','a6','a7','a8','a9','a10','a11'];
@@ -34,10 +34,10 @@ const make = () => new Function('mapView', 'eventToUi', 'melds', `
   function promptMeldOption(p,text,yes,no){rec.prompts.push({text,yes})} function showOnlineResult(){rec.results++} function hideOnlineResult(){rec.hidden++}
   function resetEatSelection(){selectedHandCards=[];meldMode=false} function clearCards(){} function backToMenu(){} function applyProfile(){}
   ${['canon', 'hintFor', 'isPlayPhase'].map(constSrc).join('\n')}
-  ${['onlineStart', 'onlineMsg', 'playEventFx', 'pumpBotFx', 'onlineApply', 'onlineSend'].map(fnSrc).join('\n')}
+  ${['onlineStart', 'onlineMsg', 'playEventFx', 'applyEventStep', 'pumpBotFx', 'applyOnlineView', 'finishOnlineApply', 'onlineApply', 'onlineSend'].map(fnSrc).join('\n')}
   return { P, rec, spawnHint, cache, stepTimers, drainTimers, timersLeft: () => timers.length, st: () => ({ phase, cur, deck, pool, plk, TARGET, roundNo, revealCards, dealt, dealing, anim, pending, ONLINE, selectedHandCards, meldMode }),
     setSel: v => { selectedHandCards = v; }, onlineStart, onlineApply, onlineSend };
-`)(mapView, eventToUi, melds);
+`)(mapView, eventToUi, melds, PH, toLocal);
 
 const fakeApi = (reply) => { const calls = []; return { calls, send: async a => { calls.push(a); return typeof reply === 'function' ? reply(a) : reply; }, avatar: async () => null, leave() {} }; };
 
@@ -135,6 +135,72 @@ const fakeApi = (reply) => { const calls = []; return { calls, send: async a => 
   g.onlineApply({ seq: 9, serverNow: 9, view: v, events: [] });
   g.onlineApply({ seq: 9, serverNow: 10, view: v, events: [] });
   ok('sync delta seq sama: tidak ada efek baru', g.rec.snd.length, n0); }
+
+// ---------- 5d. tampilan bot dilangkahkan (draw/eat tidak langsung lompat ke akhir) ----------
+// Skenario nyata dari mesin: pemain tarik lalu buang; satu sync membawa gerakan
+// bot (draw/discard/eat/meld). Bot memilih lewat Math.random() di bot.js, jadi
+// cari seed yang menghasilkan >=2 draw, >=1 eat, >=1 discard dalam satu sync;
+// semua ekspektasi diturunkan dari event seed itu (bukan angka mati).
+{ let found = null;
+  for (let seed = 1; seed <= 300 && !found; seed++) {
+    const seats = [0, 1, 2, 3].map(i => ({ uid: 'u' + i, name: 'P' + i, avatar: i, isBot: i !== 0 }));
+    const st = createGame({ seats, seed }); st.starter = 0; begin(st, 1000);
+    if (st.cur !== 0 || st.phase !== 'draw') continue;
+    const v0 = viewFor(st, 0, 1000);
+    const drawCard = st.seats[0].hand[0];
+    const r1 = act(st, 0, { type: 'draw' }, 2000);
+    if (!r1.ok) continue;
+    const v1 = viewFor(st, 0, 2000);
+    const disc = st.seats[0].hand.find(c => c.id !== drawCard.id);
+    const r2 = act(st, 0, { type: 'discard', id: disc.id }, 3000);
+    if (!r2.ok) continue;
+    const evs = eventsFor(r2.events, 0);
+    const botEvs = evs.filter(e => e.seat != null && e.seat !== 0 && ['draw', 'eat', 'meld', 'discard', 'pluck', 'timeout', 'autopilot', 'takeover'].includes(e.type));
+    const n = t => botEvs.filter(e => e.type === t).length;
+    if (n('draw') >= 2 && n('eat') >= 1 && n('discard') >= 1 && botEvs.length >= 5) found = { st, r1, r2, evs, botEvs, disc, v0, v1, v2: viewFor(st, 0, 3000) };
+  }
+  ok('skenario eat ditemukan (seed dicari 1..300)', !!found, true);
+  const { st, r1, r2, evs, botEvs, disc, v0, v1, v2 } = found;
+  const g = make(); g.onlineStart({ code: 'A' }, fakeApi({}));
+  g.onlineApply({ view: v0, events: [] });
+  const deck0 = g.st().deck.length;
+  g.onlineApply({ view: v1, events: eventsFor(r1.events, 0) });
+  ok('tarik sendiri: tumpukan -1, tangan +1', [g.st().deck.length, g.P[0].hand.length], [deck0 - 1, 8]);
+  const fin = mapView(v2);
+  g.onlineApply({ view: v2, events: evs });
+  // Langsung setelah sync: buangan sendiri terlihat, TAPI baru 1 gerakan bot yang
+  // dilangkahkan — tumpukan belum di nilai akhir (draw bot masih ada yang antre).
+  ok('buangan sendiri langsung terlihat di pool', g.st().pool.map(c => c.id)[0], disc.id);
+  ok('tumpukan bergerak satu langkah, belum nilai akhir', g.st().deck.length > fin.deck.length && g.st().deck.length <= deck0 - 1, true);
+  { const first = botEvs[0], li = (first.seat + 4) % 4; // indeks lokal = kursi server (you = 0)
+    if (first.type === 'draw') ok('langkah pertama draw: tangan bot itu +1', [g.P[li].hand.length, g.P.filter((_, i) => i !== li && i !== 0).every(p => p.hand.length === 7)], [8, true]);
+    if (first.type === 'discard') ok('langkah pertama discard: tangan bot itu -1, pool +1', [g.P[li].hand.length, g.st().pool.length], [6, 2]);
+    if (first.type === 'meld') ok('langkah pertama meld: seri bot itu tampil', [g.P[li].melds.length, g.P[li].hand.length], [1, 7 - first.cards.length]); }
+  ok('sisa antrean = gerakan bot - 1', g.st().ONLINE.botFxQ.length, botEvs.length - 1);
+  ok('view akhir disimpan, belum diterapkan', !!g.st().ONLINE.pendingFinal, true);
+  // Langkahkan satu per satu; eat harus mengeluarkan kartu yang diambil dari pool
+  // tepat pada langkahnya (bukan sebelumnya).
+  let eatChecked = false, steps = 0;
+  while (g.timersLeft() && steps++ < 20) {
+    const next = g.st().ONLINE.botFxQ[0];
+    if (next && next.e.type === 'eat') {
+      const before = g.st().pool.map(c => c.id);
+      ok('sebelum langkah eat: kartu yang diambil masih di pool', next.e.taken.every(t => before.includes(t.id)), true);
+      g.stepTimers();
+      ok('langkah eat: kartu yang diambil keluar dari pool', next.e.taken.every(t => !g.st().pool.map(c => c.id).includes(t.id)), true);
+      eatChecked = true;
+    } else g.stepTimers();
+  }
+  ok('langkah eat teramati', eatChecked, true);
+  ok('antrean habis, tidak ada timer tersisa', [g.st().ONLINE.botFxQ.length, g.timersLeft()], [0, 0]);
+  // Setelah habis: tampilan sama persis dengan view akhir server (resinkronisasi).
+  ok('habis: tumpukan sama dengan view akhir', g.st().deck.length, fin.deck.length);
+  ok('habis: pool sama dengan view akhir', g.st().pool.map(c => c.id), fin.pool.map(c => c.id));
+  ok('habis: tangan tiap bot sama dengan view akhir', g.P.slice(1).map(p => p.hand.length), fin.players.slice(1).map(p => p.hand.length));
+  ok('habis: melds tiap bot sama dengan view akhir', g.P.slice(1).map(p => p.melds.length), fin.players.slice(1).map(p => p.melds.length));
+  ok('habis: tangan sendiri tidak berubah oleh langkah bot', g.P[0].hand.map(c => c.id), fin.players[0].hand.map(c => c.id));
+  ok('habis: giliran kembali ke pemain', g.rec.msgs.at(-1), 'msg.yourTurn');
+  ok('habis: tidak ada kartu ganda di pool/tangan (langkah tidak dobel)', (() => { const ids = [...g.st().pool, ...g.P.flatMap(p => p.hand)].map(c => c.id); return new Set(ids).size === ids.length; })(), true); }
 
 // ---------- 6. mengirim aksi ----------
 { const g = make(), api = fakeApi({ ok: true }); g.onlineStart({ code: 'A' }, api);
