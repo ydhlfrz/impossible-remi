@@ -134,24 +134,6 @@ button:disabled{opacity:.5;cursor:wait}
   .hs-card + .hs-card{margin-left:calc(clamp(40px,9vw,56px) * -.38)}
   .hs-card.sel{transform:translateY(-12px) scale(1.08)}
 }
-/* ===== tutorial terpandu ===== */
-/* Bubble instruksi: di bawah layar, tapi DI ATAS strip kartu & bar bawah supaya
-   tidak menutup kartu yang harus diketuk; di desktop di atas tangan 3D. */
-#tutBubble{position:fixed;left:50%;transform:translateX(-50%);bottom:250px;width:min(92vw,480px);z-index:100;pointer-events:none}
-@media (max-width:700px){#tutBubble{bottom:260px}} /* strip + bar bawah stabil ~239px, bubble di atasnya */
-#tutBubble .tut-card{pointer-events:auto;background:var(--glass);border:2px solid var(--gold);border-radius:16px;padding:14px 16px;box-shadow:0 12px 32px rgba(0,0,0,.6);text-align:center;backdrop-filter:blur(6px)}
-#tutBubble p{margin:0 0 10px;color:var(--tx);font-size:14px;line-height:1.5}
-#tutBubble .tut-btns{display:flex;gap:8px;justify-content:center}
-#tutBubble .tut-btns button{margin:0;width:auto;padding:10px 18px;font-size:14px}
-#tutActionBtn{background:var(--ok);color:#06240f}
-#tutSkipBtn{background:rgba(255,255,255,.1);border:1px solid var(--line)}
-/* Cincin highlight tumpukan (langkah tarik): pointer-events none, jadi tidak
-   menghalangi ketukan ke tumpukan. */
-#tutRing{position:fixed;width:96px;height:96px;margin:-48px 0 0 -48px;border:3px solid var(--gold);border-radius:50%;box-shadow:0 0 0 4px rgba(255,200,61,.25),0 0 24px rgba(255,200,61,.6);pointer-events:none;z-index:90;display:none;animation:tutRing 1.2s ease-in-out infinite}
-@keyframes tutRing{50%{transform:scale(1.12);box-shadow:0 0 0 8px rgba(255,200,61,.12),0 0 32px rgba(255,200,61,.85)}}
-/* Glow kartu yang disorot tutorial di strip (hijau, beda dari seleksi emas). */
-.hs-card.tut-glow{outline-color:#4cd07d;box-shadow:0 0 0 3px rgba(76,208,125,.55),0 0 18px rgba(76,208,125,.75);animation:tutPulse 1s ease-in-out infinite}
-@keyframes tutPulse{50%{box-shadow:0 0 0 5px rgba(76,208,125,.3),0 0 26px rgba(76,208,125,.95)}}
 /* ===== paksa landscape: DIHAPUS — portrait diizinkan, kamera fit() menyesuaikan ===== */
 #rotate{display:none;position:fixed;inset:0;z-index:9000;background:#120e0c;color:var(--tx);flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px}
 .rot-ic{font-size:64px;animation:rot 2s ease-in-out infinite}
@@ -170,20 +152,10 @@ button:disabled{opacity:.5;cursor:wait}
   /* Bottombar boleh membungkus: di layar sempit #status+#msg sudah memenuhi
      baris pertama, jadi tombol aksi (BUANG, Meld, dsb.) terdesak keluar
      viewport ke kanan dan tidak bisa disentuh. Dengan wrap, #actions jadi
-     baris keduanya sendiri, terpusat.
-     BAR BAWAH HARUS STABIL: #msg dan #actions diberi tinggi tetap supaya
-     #view (dan strip kartu di dalamnya) tidak berpindah tiap kali teks pesan
-     berubah. Sebelumnya #msg berbagi baris dengan #status, menyisakan kolom
-     sempit ~100px sehingga teks 122 karakter membungkus jadi kolom setinggi
-     322px — #bottombar membalon sampai 347px dan #view menyusut; tiap
-     perubahan pesan menggeser strip ke bawah, sampai strip melorot ke bawah
-     bubble tutorial dan tidak bisa diketuk lagi. Sekarang tiap bagian punya
-     baris + tinggi sendiri: status, pesan (3 baris), aksi (baris dicadangkan
-     meski semua tombolnya display:none). */
+     baris keduanya sendiri, terpusat. Saat semua tombolnya display:none,
+     baris ini tingginya 0 jadi tidak makan tempat. */
   #bottombar{flex-wrap:wrap;height:auto;min-height:52px}
-  #status{flex:1 1 100%}
-  #msg{flex:1 1 100%;height:61px;overflow:hidden}
-  #actions{flex:1 1 100%;justify-content:center;margin-top:2px;min-height:38px}
+  #actions{flex:1 1 100%;justify-content:center;margin-top:2px}
 }
 @media (max-width:700px) and (orientation:portrait){
   /* Portrait: HUD satu baris penuh, toolbar baris kedua — nama pemain tetap terbaca. */
