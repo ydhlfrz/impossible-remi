@@ -140,6 +140,13 @@ button:disabled{opacity:.5;cursor:wait}
   .pn{font-size:11px}
   #msg{font-size:12px}
   #actions button{padding:9px 12px;font-size:12px}
+  /* Bottombar boleh membungkus: di layar sempit #status+#msg sudah memenuhi
+     baris pertama, jadi tombol aksi (BUANG, Meld, dsb.) terdesak keluar
+     viewport ke kanan dan tidak bisa disentuh. Dengan wrap, #actions jadi
+     baris keduanya sendiri, terpusat. Saat semua tombolnya display:none,
+     baris ini tingginya 0 jadi tidak makan tempat. */
+  #bottombar{flex-wrap:wrap;height:auto;min-height:52px}
+  #actions{flex:1 1 100%;justify-content:center;margin-top:2px}
 }
 @media (max-width:700px) and (orientation:portrait){
   /* Portrait: HUD satu baris penuh, toolbar baris kedua — nama pemain tetap terbaca. */
