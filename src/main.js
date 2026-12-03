@@ -1628,8 +1628,11 @@ function onlineTurnBanner(v) {
 }
 function onlineMsg(v) {
   const me = v.seats[v.you];
-  if (me.done) return msg(tr('msg.remiWait', { name: me.name }));
+  // Banner dulu, sebelum cek done: pemain yang sudah remi tetap perlu tahu
+  // giliran siapa yang jalan (di game full pemain asli, giliran terus
+  // berputar di antara pemain lain setelah kita selesai).
   onlineTurnBanner(v);
+  if (me.done) return msg(tr('msg.remiWait', { name: me.name }));
   if (v.cur === v.you) return msg(phase === 'draw' ? tr('msg.yourTurn') : phase === 'discard' ? tr('msg.discard') + (P[0].hand.length === 1 ? tr('msg.discardClose') : '') : tr('msg.pluck'));
   msg(tr('online.waiting', { name: v.seats[v.cur].name }));
 }

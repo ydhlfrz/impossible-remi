@@ -253,7 +253,13 @@ const fakeApi = (reply) => { const calls = []; return { calls, send: async a => 
   const g3 = make(); g3.onlineStart({ code: 'A' }, fakeApi({})); g3.onlineApply({ view: viewFor(st, 0, 1), events: [] });
   const b3 = g3.rec.ban.length; st.phase = 'between';
   g3.onlineApply({ seq: 13, view: viewFor(st, 0, 6), events: [] });
-  ok('fase between: tidak ada banner giliran baru', g3.rec.ban.length, b3); }
+  ok('fase between: tidak ada banner giliran baru', g3.rec.ban.length, b3);
+  // Pemain sendiri sudah remi (done) tapi giliran terus jalan di antara
+  // pemain lain: banner giliran mereka tetap muncul.
+  const g4 = make(); g4.onlineStart({ code: 'A' }, fakeApi({})); g4.onlineApply({ view: viewFor(st, 0, 1), events: [] });
+  st.seats[0].done = true; st.cur = 3; st.phase = 'draw';
+  g4.onlineApply({ seq: 14, view: viewFor(st, 0, 7), events: [] });
+  ok('pemain done: banner giliran pemain lain tetap muncul', g4.rec.ban.at(-1), 'banner.turnOf{"name":"P3"}'); }
 
 // ---------- 6. mengirim aksi ----------
 { const g = make(), api = fakeApi({ ok: true }); g.onlineStart({ code: 'A' }, api);
