@@ -5,6 +5,7 @@ import { mapView, eventToUi, PH, toLocal } from './viewmap.js';
 import { initOnline } from './online.js';
 import * as SND from './audio.js';
 import { val, melds, eatMeld, eatTargets, canManualMeldCards, canDiscCard } from './rules.js';
+import { startTutorial, endTutorial, arrangeTutorialDeck } from './tutorial.js';
 import { chooseEat, chooseMelds, chooseDiscard, LEVEL_NAMES } from './bot.js';
 import { DEFAULTS } from './engine.js'; // timers giliran: {draw:30, discard:30, pluck:30, between:20} detik
 
@@ -43,6 +44,7 @@ const SZ = () => CARD_SIZES[sizeIdx];
 let DOM_HAND = false;
 let revealCards = false;
 let ONLINE = null; // bukan null saat bermain online: tampilan digerakkan data server
+let tutorialMode = false; // tutorial terpandu (offline): deck rigged + pemain selalu mulai
 
 // State Makan Manual & Konfirmasi
 let TARGET = 1000;
@@ -121,6 +123,7 @@ function resetEatSelection() {
 }
 
 function backToMenu() {
+  endTutorial();
   phase = 'init'; anim = false; revealCards = false;
   P.forEach(p => { p.score = 0; p.hand = []; p.melds = []; p.pluckedCards = []; });
   resetEatSelection();
@@ -145,7 +148,7 @@ function newRound() {
   if (menuModal) menuModal.style.display = 'none';
 
   clearCards();
-  deck = shuf(mk());
+  deck = tutorialMode ? arrangeTutorialDeck(mk(), shuf) : shuf(mk());
   pool = [];
   P.forEach(p => {
     p.hand = deck.splice(0, 7);
@@ -156,6 +159,7 @@ function newRound() {
     p.done = false;
     p.remi = false;
   });
+  if (tutorialMode) starter = 0; // tutorial selalu mulai dari pemain
   cur = starter;
   roundNo++;
   reshuffled = false;
@@ -1521,6 +1525,7 @@ if (!startMenuModal) {
       <button id="startGameBtn" data-i18n="menu.play"></button>
       <button id="menuHelpBtn" data-i18n="menu.help"></button>
       <button id="menuSettingsBtn" data-i18n="menu.settings"></button>
+      <button id="menuTutorialBtn" data-i18n="menu.tutorial"></button>
     </div>
   `;
   document.body.appendChild(startMenuModal);
@@ -1687,6 +1692,7 @@ function startGame() {
   newRound();
 }
 $('startGameBtn').onclick = () => {
+  tutorialMode = false; // game biasa (bukan tutorial): deck normal
   SND.init();
   $('nameInput').value = profName;
   refreshAvatarUI();
@@ -1706,6 +1712,27 @@ $('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('prof
 
 $('menuHelpBtn').onclick = () => {
   helpModal.style.display = 'flex';
+};
+
+// ---- Tutorial terpandu (offline): bridge state game -> tutorial.js ----
+// Tutorial tidak membaca variabel main.js langsung; semua yang dibutuhkannya
+// (state + posisi tumpukan di layar) lewat objek ini.
+const tutorialBridge = {
+  getState: () => ({ phase, cur, roundNo, ONLINE, meldMode, dealt, anim, P, deck, pool, selectedHandCards }),
+  deckScreenPos: () => {
+    const v = new T.Vector3(pile.position.x, pile.position.y, pile.position.z).project(cam);
+    const rc = $('c').getBoundingClientRect();
+    return { x: rc.left + (v.x + 1) / 2 * rc.width, y: rc.top + (1 - v.y) / 2 * rc.height };
+  },
+  onEnd: () => { tutorialMode = false; }, // ronde berikutnya pakai deck normal
+};
+// Masuk tutorial: lewati modal profil, pakai nama/avatar tersimpan (atau default).
+$('menuTutorialBtn').onclick = () => {
+  tutorialMode = true;
+  applyProfile();
+  startMenuModal.style.display = 'none';
+  startGame();
+  startTutorial(tutorialBridge);
 };
 
 // ---- modal Pengaturan ----
