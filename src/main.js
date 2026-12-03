@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { tr, setLang, getLang, applyI18n } from './i18n.js';
-import { DECK_X, CARD_SIZES, BOT_MELD_K, tableHalfW, seatX, deckX, poolLayout, handSpacing, meldStep, fitNeed, sortHand, nearestWithin } from './layout.js';
+import { DECK_X, CARD_SIZES, BOT_MELD_K, tableHalfW, seatX, deckX, poolLayout, handSpacing, meldStep, fitNeed, sortHand, nearestWithin, RING_C, timerFrac, timerColor } from './layout.js';
 import { mapView, eventToUi, PH, toLocal } from './viewmap.js';
 import { initOnline } from './online.js';
 import * as SND from './audio.js';
 import { val, melds, eatMeld, eatTargets, canManualMeldCards, canDiscCard } from './rules.js';
 import { chooseEat, chooseMelds, chooseDiscard, LEVEL_NAMES } from './bot.js';
+import { DEFAULTS } from './engine.js'; // timers giliran: {draw:30, discard:30, pluck:30, between:20} detik
 
 const T = THREE;
 const $ = i => document.getElementById(i);
@@ -251,15 +252,6 @@ function eatManual(p, k) {
   p.hand.push(...taken);
   layMelds(p, [m]);
   render();
-
-  if (p.id === 0 && melds(p.hand, hasMeld(p)).length > 0) {
-    return promptMeldOption(
-      p,
-      tr('meld.more'),
-      () => { applyMelds(p); gained(p); },
-      () => gained(p)
-    );
-  }
   gained(p);
 }
 
@@ -273,6 +265,7 @@ function gained(p) {
     after(1100, botDisc);
   } else {
     msg(tr('msg.discard') + (p.hand.length == 1 ? tr('msg.discardClose') : ''));
+    maybeAskMeld(); // kartu >7 + ada seri: tawarkan meld manual sebelum penalti cabut
   }
 }
 
@@ -1180,7 +1173,7 @@ function hud() {
   h.innerHTML = P.map((p, i) => {
     const pct = Math.max(0, Math.min(100, (p.score / TARGET) * 100));
     const on = i == cur && phase != 'over' && phase != 'deal' && !p.done;
-    return `<div class="pl${on ? ' on' : ''}${p.done ? ' done' : ''}" style="--c:${COL[i]}"><span class="av">${avatarHTML(i)}</span><div class="pi"><div class="pn"><span>${esc(p.name)}${p.score == lead && lead > 0 ? ' 👑' : ''}${ONLINE ? '<em class="tmr"></em>' : ''}</span><b>${p.score}</b></div><div class="bar"><i style="width:${pct}%"></i></div>${p.remi ? `<span class="rm">${tr('hud.remi')}</span>` : `<small>🃏 ${p.hand.length} · ✅ +${getPlayerMeldScore(p)}</small>`}</div></div>`;
+    return `<div class="pl${on ? ' on' : ''}${p.done ? ' done' : ''}" style="--c:${COL[i]}"><span class="avwrap"><svg class="tring" viewBox="0 0 44 44"><circle class="tr-track" cx="22" cy="22" r="20"/><circle class="tr-prog" cx="22" cy="22" r="20"/></svg><span class="av">${avatarHTML(i)}</span></span><div class="pi"><div class="pn"><span>${esc(p.name)}${p.score == lead && lead > 0 ? ' 👑' : ''}<em class="tmr"></em></span><b>${p.score}</b></div><div class="bar"><i style="width:${pct}%"></i></div>${p.remi ? `<span class="rm">${tr('hud.remi')}</span>` : `<small>🃏 ${p.hand.length} · ✅ +${getPlayerMeldScore(p)}</small>`}</div></div>`;
   }).join('');
   st.innerHTML = `<span class="chip" title="Room ${TARGET} · ${LEVEL_NAMES[LEVEL]}">🎯 ${TARGET}</span><span class="chip">📚 ${deck.length}</span><span class="chip">🗑️ ${pool.length}</span><span class="chip ph">${PHI[phase] || ''} ${tr('ph.' + phase)}</span>`;
   const clEl = $('closeRoundBtn');
@@ -1464,6 +1457,52 @@ function promptMeldOption(p, text, onYes, onNo) {
     modal.style.display = 'none';
     onNo && onNo();
   };
+}
+
+// Modal tawaran meld saat kartu lebih dari 7 (habis makan banyak dari pool):
+// Iya -> pilih manual kartu yang ingin di-meld; Tidak -> kartu tetap di tangan,
+// lanjut buang seperti biasa lalu penalti cabut bila masih >7.
+let meldAskModal = $('meldAskModal');
+if (!meldAskModal) {
+  meldAskModal = document.createElement('div');
+  meldAskModal.id = 'meldAskModal';
+  meldAskModal.className = 'modal';
+  meldAskModal.innerHTML = `
+    <div>
+      <h3 data-i18n="meldask.title"></h3>
+      <p id="meldAskText"></p>
+      <div>
+        <button id="meldAskYesBtn" data-i18n="meldask.yes"></button>
+        <button id="meldAskNoBtn" data-i18n="meldask.no"></button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(meldAskModal);
+}
+let lastMeldAskKey = '';
+function maybeAskMeld() {
+  // Sekali per giliran buang: hanya bila sesudah buang 1 kartu pun tangan
+  // masih >7 (penalti cabut mengintai) dan ada seri yang bisa diturunkan.
+  if (phase !== 'discard' || cur !== 0 || meldMode || P[0].hand.length <= 8) return;
+  const key = roundNo + ':' + cur + ':discard';
+  if (key === lastMeldAskKey) return;
+  if (!melds(P[0].hand, hasMeld(P[0])).length) return;
+  lastMeldAskKey = key;
+  askMeld();
+}
+function askMeld() {
+  $('meldAskText').textContent = tr('meldask.msg');
+  $('meldAskYesBtn').onclick = () => {
+    meldAskModal.style.display = 'none';
+    if (phase === 'discard' && cur === 0) { // giliran masih jalan: susun seri manual
+      meldMode = true;
+      offKey = ''; // beri waktu baru 30 dtk untuk menyusun seri
+      msg(tr('msg.meldMode'));
+      render();
+    }
+  };
+  $('meldAskNoBtn').onclick = () => { meldAskModal.style.display = 'none'; };
+  meldAskModal.style.display = 'flex';
 }
 
 // 1. Start Menu Modal Overlay
@@ -1907,6 +1946,7 @@ function finishOnlineApply(events, v, wasMine) {
     const mm = melds(P[0].hand, hasMeld(P[0])).find(x => x.includes(card));
     if (mm) promptMeldOption(P[0], tr('meld.drawn', { card: cs(card) }), () => onlineSend({ type: 'meld', cards: mm.map(c => c.id) }), null);
   }
+  maybeAskMeld(); // habis makan banyak, kartu >7 + ada seri: tawarkan meld manual
 }
 function onlineApply(p) {
   if (!ONLINE) return;
@@ -1984,19 +2024,62 @@ async function onlineSend(action) {
   } catch (e) { msg(tr('online.reconnecting')); }
   finally { pending = false; if (ONLINE) render(); }
 }
+// ---- timer giliran: cincin di sekeliling avatar + hitung mundur detik ----
+// Online: deadline dari server (view) + offset jam server. Offline: deadline
+// lokal per fase, sama seperti engine (30 dtk tarik/buang/cabut); waktu habis
+// -> giliran dimainkan otomatis (tarik dari tumpukan / buang / cabut).
+let offDeadline = null, offKey = '';
+const anyModalOpen = () => [...document.querySelectorAll('.modal')].some(m => m.style.display === 'flex');
+function ringSet(i, frac) { // frac null = tidak ada timer aktif: cincin redup
+  const chip = document.querySelectorAll('#hud .pl')[i];
+  const prog = chip && chip.querySelector('.tr-prog');
+  if (!prog) return;
+  if (frac == null) { prog.style.strokeDashoffset = RING_C; prog.style.stroke = 'rgba(255,255,255,.14)'; return; }
+  prog.style.strokeDashoffset = RING_C * (1 - frac);
+  prog.style.stroke = timerColor(frac);
+}
 let lastTmrText = null; // cache teks timer terakhir: DOM hanya ditulis saat detik yang tampil berubah
-setInterval(() => { // hitung mundur batas waktu giliran / jeda antar ronde
-  if (!ONLINE || !ONLINE.view) return;
-  const v = ONLINE.view;
-  const rem = v.deadline ? Math.max(0, Math.ceil((v.deadline - (Date.now() + ONLINE.offset)) / 1000)) : null;
-  const text = rem == null ? '' : v.phase === 'between' ? tr('online.readyWait', { s: rem }) : isPlayPhase(v.phase) ? '⏱ ' + rem : '';
+function tickTimer() { // hitung mundur batas waktu giliran / jeda antar ronde
+  let remMs = null, totalMs = null, ph = null;
+  if (ONLINE && ONLINE.view) {
+    const v = ONLINE.view; ph = v.phase;
+    if (v.deadline) {
+      remMs = v.deadline - (Date.now() + ONLINE.offset);
+      totalMs = ((v.timers && v.timers[ph]) || 30) * 1000;
+    }
+  } else if (!ONLINE && isPlayPhase(phase) && cur === 0 && !P[0].done) {
+    ph = phase;
+    const key = phase + ':' + cur + ':' + roundNo;
+    if (key !== offKey) { offKey = key; offDeadline = Date.now() + (DEFAULTS.timers[phase] || 30) * 1000; }
+    remMs = offDeadline - Date.now();
+    totalMs = (DEFAULTS.timers[phase] || 30) * 1000;
+    if (remMs <= 0 && !anim && !anyModalOpen()) { // waktu habis: mainkan otomatis
+      logEv(-1, tr('log.timeout'));
+      if (phase === 'draw') draw(P[0]);
+      else if (phase === 'discard') {
+        const c = chooseDiscard(P[0].hand, hasMeld(P[0]), LEVEL, botInfo(P[0])) || P[0].hand.find(x => canDisc(P[0], x)) || P[0].hand[0];
+        if (c) discard(P[0], c, false);
+      } else if (phase === 'pluck') botPluck();
+      return;
+    }
+  }
+  // Cincin: hanya pemain yang sedang giliran dan punya deadline yang menyala;
+  // sisanya redup (hanya track).
+  const frac = (remMs == null || !ph || !isPlayPhase(ph)) ? null : timerFrac(remMs, totalMs);
+  document.querySelectorAll('#hud .pl').forEach((chip, i) => {
+    ringSet(i, (frac != null && chip.classList.contains('on')) ? frac : null);
+  });
+  // Teks detik (online sudah ada; offline ikut tampil di chip yang giliran).
+  const rem = remMs == null ? null : Math.max(0, Math.ceil(remMs / 1000));
+  const text = rem == null ? '' : (ONLINE && ONLINE.view && ONLINE.view.phase === 'between' ? tr('online.readyWait', { s: rem }) : (ph && isPlayPhase(ph)) ? '⏱ ' + rem : '');
   if (text === lastTmrText) return; // detik yang sama: tidak ada yang perlu ditulis ke DOM
   lastTmrText = text;
   document.querySelectorAll('.tmr').forEach(el => { el.textContent = ''; });
-  if (!v.deadline) return;
-  if (v.phase === 'between') { const el = $('onTimer'); if (el) el.textContent = text; }
-  else if (isPlayPhase(v.phase)) { const t = document.querySelector('.pl.on .tmr'); if (t) t.textContent = text; }
-}, 250);
+  if (rem == null) return;
+  if (ONLINE && ONLINE.view && ONLINE.view.phase === 'between') { const el = $('onTimer'); if (el) el.textContent = text; }
+  else if (ph && isPlayPhase(ph)) { const t = document.querySelector('.pl.on .tmr'); if (t) t.textContent = text; }
+}
+setInterval(tickTimer, 250);
 $('leaveBtn').onclick = () => {
   if (ONLINE) ONLINE.api.leave(true);
   else if (phase !== 'init' && confirm(tr('exit.confirm'))) backToMenu();

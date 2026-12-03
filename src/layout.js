@@ -39,3 +39,12 @@ export const nearestWithin = (pts, x, y, maxD) => {
   }
   return best;
 };
+
+// ---------- timer giliran: cincin di sekeliling avatar ----------
+// Cincin SVG r=20 (viewBox 44x44): keliling dipakai untuk stroke-dashoffset.
+export const RING_C = 2 * Math.PI * 20;
+// Sisa waktu 0..1 dari total durasi fase (ms).
+export const timerFrac = (remMs, totalMs) => totalMs > 0 ? Math.max(0, Math.min(1, remMs / totalMs)) : 0;
+// Warna cincin: hijau (120) saat penuh -> kuning (60) -> merah (0) saat habis.
+export const timerHue = frac => Math.round(120 * Math.max(0, Math.min(1, frac)));
+export const timerColor = frac => `hsl(${timerHue(frac)}, 90%, 55%)`;
