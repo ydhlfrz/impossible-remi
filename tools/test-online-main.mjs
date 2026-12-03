@@ -34,7 +34,7 @@ const make = () => new Function('mapView', 'eventToUi', 'melds', 'PH', 'toLocal'
   function promptMeldOption(p,text,yes,no){rec.prompts.push({text,yes})} function showOnlineResult(){rec.results++} function hideOnlineResult(){rec.hidden++}
   function resetEatSelection(){selectedHandCards=[];meldMode=false} function clearCards(){} function backToMenu(){} function applyProfile(){}
   ${['canon', 'hintFor', 'isPlayPhase'].map(constSrc).join('\n')}
-  ${['onlineStart', 'onlineMsg', 'playEventFx', 'applyEventStep', 'pumpBotFx', 'applyOnlineView', 'finishOnlineApply', 'onlineApply', 'onlineSend', 'retireUnseenMeshes'].map(fnSrc).join('\n')}
+  ${['onlineStart', 'onlineMsg', 'onlineTurnBanner', 'playEventFx', 'applyEventStep', 'pumpBotFx', 'applyOnlineView', 'finishOnlineApply', 'onlineApply', 'onlineSend', 'retireUnseenMeshes'].map(fnSrc).join('\n')}
   return { P, rec, spawnHint, cache, retireUnseenMeshes, stepTimers, drainTimers, timersLeft: () => timers.length, st: () => ({ phase, cur, deck, pool, plk, TARGET, roundNo, revealCards, dealt, dealing, anim, pending, ONLINE, selectedHandCards, meldMode }),
     setSel: v => { selectedHandCards = v; }, onlineStart, onlineApply, onlineSend };
 `)(mapView, eventToUi, melds, PH, toLocal);
@@ -66,7 +66,7 @@ const fakeApi = (reply) => { const calls = []; return { calls, send: async a => 
   // Langsung: hanya event sendiri (meld kursi 1 = kita) & remi; gerakan bot pertama
   // (draw) dimainkan antrean, sisanya menunggu giliran antrean.
   ok('langsung: event sendiri + remi saja', g.rec.snd.filter(x => x !== 'turn'), ['meld', 'remi', 'draw']);
-  ok('langsung: log & skor melayang event sendiri + remi saja', [g.rec.log.map(l => l[0]), g.rec.pop, g.rec.ban.length], [[0, 1, 2], ['+15'], 1]);
+  ok('langsung: log & skor melayang event sendiri + remi saja', [g.rec.log.map(l => l[0]), g.rec.pop, g.rec.ban.length], [[0, 1, 2], ['+15'], 2]);
   ok('gerakan bot berikutnya masih antre', g.st().ONLINE.botFxQ.length, 2);
   g.drainTimers();
   ok('setelah antrean habis: semua suara berurutan', g.rec.snd.filter(x => x !== 'turn'), ['meld', 'remi', 'draw', 'discard', 'pluck']);
@@ -74,7 +74,8 @@ const fakeApi = (reply) => { const calls = []; return { calls, send: async a => 
   ok('kartu buangan diterbangkan dari kursi bot ke pool', g.rec.flight, [[20, 0.1, 20]]);
   ok('buangan sendiri tidak diberi titik awal', (() => { const g2 = make(); g2.onlineStart({ code: 'A' }, fakeApi({})); g2.onlineApply({ view: viewFor(st, 1, 1), events: [{ seq: 1, type: 'discard', seat: 1, card: C(1, 9) }] }); return g2.spawnHint[C(1, 9).id] === undefined; })());
   ok('log memakai indeks lokal & kunci terjemahan', g.rec.log.map(l => l[0]), [0, 1, 2, 2, 1]);
-  ok('skor melayang & banner REMI', [g.rec.pop, g.rec.ban.length], [['+15', '-50'], 1]); }
+  ok('skor melayang & banner REMI', [g.rec.pop, g.rec.ban.length], [['+15', '-50'], 2]);
+  ok('banner pertama adalah banner giliran (bukan REMI)', g.rec.ban[0].startsWith('banner.turnOf'), true); }
 
 // ---------- 3. akhir ronde ----------
 { const st = mkGame(9), g = make(); st.seats[0].melds = [[C(0, 3), C(0, 4), C(0, 5)]]; st.seats[0].hand = [C(2, 12)]; st.cur = 0; st.phase = 'discard';
@@ -223,6 +224,36 @@ const fakeApi = (reply) => { const calls = []; return { calls, send: async a => 
   ok('kartu yang masih terlihat tidak disentuh', [g.cache[7].visible, g.cache[7].userData.zone], [true, 'pool']);
   g.retireUnseenMeshes({ 120: 1, 5: 1, 900: 1, 7: 1 });
   ok('semua terlihat: tidak ada yang disembunyikan/diterbangkan', [g.cache[120].visible, g.cache[5].userData.zone], [false, 'deck']); }
+
+// ---------- 5f. banner giliran online seperti mode offline ----------
+// Offline: tiap giliran muncul banner besar "Your turn" / "Bot 1's turn".
+// Online dulu hanya mengubah baris status kecil; sekarang onlineTurnBanner
+// menampilkan banner yang sama, sekali tiap giliran baru (ronde + kursi).
+{ const st = mkGame(), g = make(); g.onlineStart({ code: 'A' }, fakeApi({})); g.onlineApply({ view: viewFor(st, 0, 1), events: [] });
+  const bans0 = g.rec.ban.length;
+  ok('sync pertama: banner giliran muncul sekali', bans0, 1);
+  g.onlineApply({ seq: 9, view: viewFor(st, 0, 2), events: [] });
+  ok('sync ulang giliran sama: banner tidak dobel', g.rec.ban.length, bans0);
+  // Pindah giliran ke kursi 1 (bot): banner "Bot 1's turn" — pakai viewFor
+  // dengan st.cur diubah, lalu giliran kembali ke pemain (kursi 0).
+  st.cur = 1; st.phase = 'draw';
+  g.onlineApply({ seq: 10, view: viewFor(st, 0, 3), events: [] });
+  ok('giliran pindah ke bot: banner giliran bot', g.rec.ban.at(-1), 'banner.turnOf{"name":"P1"}');
+  st.cur = 0;
+  g.onlineApply({ seq: 11, view: viewFor(st, 0, 4), events: [] });
+  ok('giliran kembali ke pemain: banner Your turn', g.rec.ban.at(-1), 'banner.yourTurn');
+  // Jalur tahan (sync bawa gerakan bot): banner tetap muncul di awal giliran,
+  // bukan setelah antrean habis.
+  const g2 = make(); g2.onlineStart({ code: 'A' }, fakeApi({})); g2.onlineApply({ view: viewFor(st, 0, 1), events: [] });
+  const before = g2.rec.ban.length;
+  st.cur = 2; st.phase = 'draw';
+  g2.onlineApply({ seq: 12, view: viewFor(st, 0, 5), events: [{ seq: 1, type: 'draw', seat: 2 }, { seq: 2, type: 'discard', seat: 2, card: C(0, 7) }] });
+  ok('jalur tahan: banner giliran bot langsung muncul sebelum antrean habis', [g2.rec.ban.length - before, g2.rec.ban.at(-1), g2.st().ONLINE.botFxQ.length], [1, 'banner.turnOf{"name":"P2"}', 1]);
+  // Fase antar ronde: tidak ada banner giliran.
+  const g3 = make(); g3.onlineStart({ code: 'A' }, fakeApi({})); g3.onlineApply({ view: viewFor(st, 0, 1), events: [] });
+  const b3 = g3.rec.ban.length; st.phase = 'between';
+  g3.onlineApply({ seq: 13, view: viewFor(st, 0, 6), events: [] });
+  ok('fase between: tidak ada banner giliran baru', g3.rec.ban.length, b3); }
 
 // ---------- 6. mengirim aksi ----------
 { const g = make(), api = fakeApi({ ok: true }); g.onlineStart({ code: 'A' }, api);

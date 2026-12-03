@@ -1598,7 +1598,7 @@ const hintFor = loc => { const w = W(loc, 0, 0); return { x: w.x, z: w.z }; };
 const isPlayPhase = ph => ph === 'draw' || ph === 'discard' || ph === 'pluck';
 
 function onlineStart(p, api) {
-  ONLINE = { api, code: p.code, round: 0, offset: 0, view: null, avatars: {}, lastSeq: null, botFxQ: [], botFxBusy: false, botFxActive: false, pendingFinal: null, lastEat: null };
+  ONLINE = { api, code: p.code, round: 0, offset: 0, view: null, avatars: {}, lastSeq: null, botFxQ: [], botFxBusy: false, botFxActive: false, pendingFinal: null, lastEat: null, lastBanner: null };
   anim = false; dealt = false; dealing = false; revealCards = false; hover = null; hoverPool = null;
   resetEatSelection(); clearCards(); cardCanon.clear();
   P.forEach(q => { q.hand = []; q.melds = []; q.pluckedCards = []; q.done = false; q.remi = false; q.score = 0; });
@@ -1616,9 +1616,20 @@ function onlineStop() {
   applyProfile();
   $('startMenuModal').style.display = 'none'; // lobi online menampilkan layarnya sendiri
 }
+// Banner giliran seperti mode offline ("Your turn" / "Bot 1's turn"): tampil
+// sekali tiap giliran baru (ronde + kursi), bukan tiap sync — kalau tidak,
+// banner akan muncul berulang kali setiap sync/polling.
+function onlineTurnBanner(v) {
+  if (!ONLINE || !isPlayPhase(v.phase)) return;
+  const key = v.round + ':' + v.cur;
+  if (ONLINE.lastBanner === key) return;
+  ONLINE.lastBanner = key;
+  banner(v.cur === v.you ? tr('banner.yourTurn') : tr('banner.turnOf', { name: v.seats[v.cur].name }));
+}
 function onlineMsg(v) {
   const me = v.seats[v.you];
   if (me.done) return msg(tr('msg.remiWait', { name: me.name }));
+  onlineTurnBanner(v);
   if (v.cur === v.you) return msg(phase === 'draw' ? tr('msg.yourTurn') : phase === 'discard' ? tr('msg.discard') + (P[0].hand.length === 1 ? tr('msg.discardClose') : '') : tr('msg.pluck'));
   msg(tr('online.waiting', { name: v.seats[v.cur].name }));
 }
@@ -1796,6 +1807,7 @@ function onlineApply(p) {
     }
     selectedHandCards = selectedHandCards.filter(c => P[0].hand.includes(c));
     render();
+    onlineTurnBanner(v); // banner giliran langsung di awal giliran bot, bukan setelah antrean habis
     pumpBotFx();
     return;
   }
