@@ -22,3 +22,20 @@ export function poolLayout(sz, wf, st, dx = DECK_X, sx = 7.2) {
 }
 export const handSpacing = (n, wf, sz) => Math.min(1.25 * wf * (sz.hand / 1.15), 9.8 / Math.max(n - 1, 1));
 export const meldStep = (wf, sz) => 0.35 * wf * (sz.meld / 0.7);
+// Setengah tinggi dunia yang harus terlihat agar meja terbaca (dipakai fit()).
+// Portrait: bingkai lebar dunia tetap (~12,4) supaya pool & tumpukan tetap
+// besar dan bisa disentuh — sisi meja terpotong, tapi skor/jumlah kartu lawan
+// tetap ada di HUD atas. Landscape: seluruh meja muat seperti dulu.
+export const fitNeed = (aspect, hw) => aspect < 1 ? 6.2 / aspect : Math.max(8.9, (hw + 0.7) / aspect);
+// Urutan kartu tangan: per suit lalu rank (sama seperti tangan 3D).
+export const sortHand = h => [...h].sort((a, b) => a.s - b.s || a.r - b.r);
+// Titik terdekat dalam radius (piksel layar) — toleransi sentuh di layar kecil:
+// sentuhan yang meleset sedikit dari kartu tetap kena kartu terdekat.
+export const nearestWithin = (pts, x, y, maxD) => {
+  let best = null, bd = maxD * maxD;
+  for (const p of pts) {
+    const d = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y);
+    if (d <= bd) { bd = d; best = p; }
+  }
+  return best;
+};

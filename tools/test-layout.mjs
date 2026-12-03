@@ -1,4 +1,4 @@
-import { DECK_X, CARD_SIZES, BOT_MELD_K, tableHalfW, seatX, deckX, poolLayout, handSpacing, meldStep } from '../src/layout.js';
+import { DECK_X, CARD_SIZES, BOT_MELD_K, tableHalfW, seatX, deckX, poolLayout, handSpacing, meldStep, fitNeed, sortHand, nearestWithin } from '../src/layout.js';
 let n = 0, bad = 0;
 const ok = (name, cond) => { n++; if (!cond) { bad++; console.log('GAGAL:', name); } };
 // lebar meja mengikuti rasio layar, dengan batas
@@ -30,5 +30,20 @@ for (const hw of [12.5, 13.75, 15, 16.25, 17.5]) {
   }
 }
 ok('ukuran L >= 1.5x kartu tangan semula', CARD_SIZES[2].hand / 1.15 >= 1.5);
+// ---- fit kamera mobile (fitNeed) ----
+ok('portrait: lebar dunia yang terlihat tetap ~12,4', Math.abs(fitNeed(0.5, 12.5) * 0.5 * 2 - 12.4) < 0.01);
+ok('portrait 390x844: pool (lebar ~8) muat dengan lega', fitNeed(390 / 718, 12.5) * (390 / 718) >= 6);
+ok('landscape tetap muat seluruh meja', fitNeed(16 / 9, 15) === 8.9);
+ok('landscape sempit: meja jadi penentu', fitNeed(1.2, 12.5) === 11);
+ok('fitNeed monoton terhadap aspect', fitNeed(0.5, 12.5) > fitNeed(1.5, 12.5));
+// ---- urutan tangan (sortHand) ----
+{ const h = [{ s: 3, r: 5 }, { s: 0, r: 13 }, { s: 0, r: 2 }, { s: 3, r: 2 }];
+  ok('sortHand: per suit lalu rank', JSON.stringify(sortHand(h)) === JSON.stringify([{ s: 0, r: 2 }, { s: 0, r: 13 }, { s: 3, r: 2 }, { s: 3, r: 5 }]));
+  ok('sortHand tidak mengubah aslinya', h[0].r === 5); }
+// ---- toleransi sentuh (nearestWithin) ----
+{ const pts = [{ x: 10, y: 10, u: 'a' }, { x: 50, y: 10, u: 'b' }];
+  ok('nearestWithin: titik terdekat dalam radius', nearestWithin(pts, 12, 12, 34).u === 'a');
+  ok('nearestWithin: di luar radius -> null', nearestWithin(pts, 100, 100, 34) === null);
+  ok('nearestWithin: radius 0 hanya titik persis', nearestWithin(pts, 10, 10, 0).u === 'a'); }
 console.log(`${n - bad}/${n} tes tata letak lulus`);
 process.exit(bad ? 1 : 0);
