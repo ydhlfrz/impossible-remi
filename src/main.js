@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { tr, setLang, getLang, applyI18n } from './i18n.js';
-import { DECK_X, CARD_SIZES, BOT_MELD_K, tableHalfW, seatX, deckX, poolLayout, handSpacing, meldStep } from './layout.js';
+import { DECK_X, CARD_SIZES, BOT_MELD_K, tableHalfW, seatX, deckX, poolLayout, handSpacing, meldStep, fitNeed, sortHand, nearestWithin } from './layout.js';
 import { mapView, eventToUi, PH, toLocal } from './viewmap.js';
 import { initOnline } from './online.js';
 import * as SND from './audio.js';
@@ -38,6 +38,8 @@ let hoverPool = null;
 const esc = x => String(x).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 let sizeIdx = (() => { try { const raw = localStorage.getItem('remiCardSize'); const v = raw === null ? 2 : +raw; return Number.isInteger(v) && v >= 0 && v < CARD_SIZES.length ? v : 2; } catch (e) { return 2; } })();
 const SZ = () => CARD_SIZES[sizeIdx];
+// Tangan 2D (strip DOM) aktif di layar sentuh/kecil — diatur fit() tiap resize.
+let DOM_HAND = false;
 let revealCards = false;
 let ONLINE = null; // bukan null saat bermain online: tampilan digerakkan data server
 
@@ -643,7 +645,7 @@ function fit() {
   const w = Math.max(200, Math.floor(r.width)), h = Math.max(150, Math.floor(r.height));
   const aspect = w / h;
   applyTableWidth(tableHalfW(aspect));
-  const need = Math.max(8.9, (HWt + 0.7) / aspect); // setengah tinggi dunia yang harus terlihat (meja + rel)
+  const need = fitNeed(aspect, HWt); // portrait: bingkai lebar tetap, meja tidak menciut
   const H = need / Math.tan((cam.fov / 2) * Math.PI / 180);
   ren.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   ren.setSize(w, h, false);
@@ -651,6 +653,10 @@ function fit() {
   cam.updateProjectionMatrix();
   cam.position.set(0, H, 0.1);
   cam.lookAt(0, 0, 0);
+  // Layar sentuh / kecil: tangan jadi strip 2D di bawah (lihat syncHandStrip),
+  // bukan kartu 3D — sentuhan jadi presisi. Desktop tetap tangan 3D.
+  const dh = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || Math.min(innerWidth, innerHeight) <= 520;
+  if (dh !== DOM_HAND) { DOM_HAND = dh; render(); }
 }
 window.addEventListener('resize', fit);
 if (window.ResizeObserver) new ResizeObserver(fit).observe($('view'));
@@ -995,6 +1001,7 @@ function layout() {
     pile.visible = false;
     countSprite.visible = false;
     updatePlayerSprites();
+    syncHandStrip(); // bersihkan strip saat kembali ke menu
     return;
   }
 
@@ -1030,7 +1037,7 @@ function layout() {
     if (!dealt) return;
     const n = p.hand.length;
     const pl = phase == 'pluck' && i == 0;
-    const h = i ? p.hand : pl ? plk : [...p.hand].sort((a, b) => a.s - b.s || a.r - b.r);
+    const h = i ? p.hand : pl ? plk : sortHand(p.hand);
     
     const sp = i ? (revealCards ? 0.7 : 0.45) * CARD_WF : handSpacing(n, CARD_WF, SZv);
 
@@ -1049,9 +1056,12 @@ function layout() {
         z: w.z,
         ry: w.ry,
         down: isFaceDown,
-        s: i ? 0.85 : SZv.hand,
+        // Tangan 2D aktif: kartu 3D sendiri dikecilkan sampai tak terlihat
+        // (tetap "terlihat" oleh layout supaya tidak diterbangkan ke deck)
+        // dan tidak bisa disentuh di kanvas — sentuhan lewat strip DOM.
+        s: i ? 0.85 : (DOM_HAND ? 0.001 : SZv.hand),
         o: j * 4 + i,
-        u: i ? {} : { t: pl ? 'pluck' : 'hand', c }
+        u: i ? {} : (DOM_HAND ? {} : { t: pl ? 'pluck' : 'hand', c })
       });
     });
 
@@ -1113,6 +1123,50 @@ function layout() {
   countSprite.position.set(DX, pileTop + 0.2, -(0.73 * SZv.pool + 0.5));
   updateDeckCounter();
   updatePlayerSprites();
+  syncHandStrip();
+}
+
+// ================= TANGAN 2D (strip DOM, layar sentuh/kecil) =================
+// Pola standar game kartu HP: tangan berupa strip kartu besar di bawah layar,
+// sentuh sekali = pilih/angkat, aksi jalan lewat tombol konfirmasi (BUANG) atau
+// sentuhan ke pool/tumpukan. Strip disinkronkan tiap layout() dengan cache
+// signature supaya DOM tidak dibangun ulang tiap hover.
+let stripSig = '';
+function syncHandStrip() {
+  const el = $('handStrip');
+  if (!el) return;
+  if (!DOM_HAND || !isPlayPhase(phase) || !dealt) {
+    if (stripSig) { stripSig = ''; el.innerHTML = ''; }
+    return;
+  }
+  const pl = phase === 'pluck';
+  const h = pl ? plk : sortHand(P[0].hand);
+  const sig = phase + '|' + h.map(c => c.id).join(',') + '|sel:' + selectedHandCards.map(c => c.id).join(',') + '|n:' + P[0].hand.length;
+  if (sig === stripSig) return;
+  stripSig = sig;
+  el.innerHTML = h.map(c => {
+    const sel = !pl && selectedHandCards.includes(c);
+    const img = CARD_BASE + (pl ? 'card_back' : cardFile(c)) + '.png';
+    return `<button class="hs-card${sel ? ' sel' : ''}" data-id="${c.id}" style="background-image:url('${img}')" aria-label="kartu"></button>`;
+  }).join('');
+}
+{ // Satu listener delegasi untuk seluruh strip (tidak dibangun ulang tiap render).
+  const el = document.getElementById('handStrip');
+  if (el) el.addEventListener('click', e => {
+    const b = e.target.closest('.hs-card');
+    if (!b || cur != 0 || anim || phase === 'init' || phase === 'over') return;
+    const id = +b.dataset.id;
+    const c = (phase === 'pluck' ? plk : P[0].hand).find(x => x.id === id);
+    if (!c) return;
+    const p = P[0];
+    if (phase === 'draw') toggleSel(c); // pilih pendamping untuk makan / seri
+    else if (phase === 'discard') {
+      if (meldMode) toggleSel(c);
+      else if (selectedHandCards.includes(c)) toggleSel(c); // batal pilih
+      else { resetEatSelection(); selectedHandCards.push(c); SND.play('click'); render(); } // pilih -> konfirmasi lewat tombol BUANG
+    }
+    else if (phase === 'pluck') pluck(p, c);
+  });
 }
 
 const avatarHTML = i => (P[i].avatarImg ? `<img src="${P[i].avatarImg.src}" alt="">` : (P[i].avatar || AV[i]));
@@ -1136,6 +1190,10 @@ function hud() {
   if (mm) { mm.style.display = inDisc && P[0].hand.length >= 3 ? 'block' : 'none'; mm.textContent = tr(meldMode ? 'btn.meldCancel' : 'btn.meldMode'); }
   if (dm) dm.style.display = (inDraw || (inDisc && meldMode)) && canManualMeld(P[0], selectedHandCards) ? 'block' : 'none';
   if (cb) cb.style.display = (inDraw || (inDisc && meldMode)) && selectedHandCards.length ? 'block' : 'none';
+  // Tombol BUANG (konfirmasi buang kartu di layar sentuh): sentuh kartu di
+  // strip dulu buat pilih, baru tombol ini yang buang — mencegah salah sentuh.
+  const dc = $('discardBtn');
+  if (dc) dc.style.display = DOM_HAND && inDisc && !meldMode && selectedHandCards.length === 1 ? 'block' : 'none';
 }
 
 function render() {
@@ -1293,10 +1351,32 @@ const mv = new T.Vector2();
 
 function pick(e) {
   const rc = $('c').getBoundingClientRect();
-  mv.set(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
+  const px = e.clientX - rc.left, py = e.clientY - rc.top;
+  mv.set((px / rc.width) * 2 - 1, -((py / rc.height) * 2 + 1));
   ray.setFromCamera(mv, cam);
   const h = ray.intersectObjects(root.children, true).find(x => x.object.visible && x.object.userData.u && x.object.userData.u.t);
-  return h && h.object.userData.u;
+  if (h) return h.object.userData.u;
+  // Sentuhan: raycast menuntut titik yang persis, sedangkan ujung jari menutup
+  // 2-3 kartu — bila meleset, ambil kartu interaktif terdekat dalam 34px.
+  if (e.pointerType !== 'touch') return null;
+  const pts = [];
+  const v = new T.Vector3();
+  const add = (x, y, z, u) => {
+    v.set(x, y, z).project(cam);
+    if (v.z > 1) return;
+    pts.push({ x: (v.x + 1) / 2 * rc.width, y: (1 - v.y) / 2 * rc.height, u });
+  };
+  if (deck.length) add(pile.position.x, pile.position.y, pile.position.z, { t: 'deck' });
+  pool.forEach((c, idx) => {
+    const m = cache[c.id];
+    if (m && m.visible) add(m.position.x, m.position.y, m.position.z, { t: 'pool', k: pool.length - idx });
+  });
+  if (!DOM_HAND) P[0].hand.forEach(c => {
+    const m = cache[c.id];
+    if (m && m.visible) add(m.position.x, m.position.y, m.position.z, { t: 'hand', c });
+  });
+  const best = nearestWithin(pts, px, py, 34);
+  return best && best.u;
 }
 
 const cEl = $('c');
@@ -1417,6 +1497,13 @@ if (!closeRoundBtn) {
 closeRoundBtn.onclick = () => {
   if (cur == 0 && phase == 'discard' && P[0].hand.length == 1 && !anim) {
     discard(P[0], P[0].hand[0], true);
+  }
+};
+// Tombol BUANG (konfirmasi buang kartu di layar sentuh — lihat hud()).
+const discardBtn = $('discardBtn');
+if (discardBtn) discardBtn.onclick = () => {
+  if (cur == 0 && phase == 'discard' && !meldMode && selectedHandCards.length === 1 && !anim) {
+    discard(P[0], selectedHandCards[0], false);
   }
 };
 
