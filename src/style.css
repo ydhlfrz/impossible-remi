@@ -83,7 +83,7 @@ button:disabled{opacity:.5;cursor:wait}
 .modal ul,.modal ol{padding-left:20px;line-height:1.6;font-size:14px;color:var(--tx);text-align:left}
 #helpModal>div{width:min(92vw,600px);text-align:left}#helpModal b{color:var(--ok)}
 .modal button{width:100%;margin-top:12px}
-#startGameBtn,#gotItBtn,#meldYesBtn,#meldAskYesBtn,#profStartBtn,#settingsCloseBtn{background:var(--ok);color:#06240f}
+#startGameBtn,#gotItBtn,#meldYesBtn,#meldAskYesBtn,#profStartBtn,#settingsCloseBtn,#menuInstallBtn{background:var(--ok);color:#06240f}
 /* Aksi utama di tiap layar — hijau yang sama seperti PLAY GAME, teks gelap. */
 #onlineBtn,#authGo,#lbFind,#rmStart{background:var(--ok);color:#06240f}
 #menuHelpBtn,#meldNoBtn,#profBackBtn,#avUpBtn{background:rgba(255,255,255,.1);border:1px solid var(--line)}
@@ -121,18 +121,19 @@ button:disabled{opacity:.5;cursor:wait}
    atas kanvas 3D (bukan baris flex — supaya meja 3D tidak kehilangan tinggi).
    Wadahnya tembus sentuhan kecuali kartunya sendiri, jadi pool/tumpukan di
    balik strip tetap bisa disentuh di celahnya. */
-#handStrip{position:absolute;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:center;align-items:flex-end;padding:0 8px calc(8px + env(safe-area-inset-bottom));pointer-events:none}
+#handStrip{position:absolute;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:center;align-items:flex-end;padding:0 8px calc(8px + env(safe-area-inset-bottom));pointer-events:none;--cw:clamp(46px,12.5vw,72px);--ov:-.22}
 #handStrip:empty{display:none}
-.hs-card{flex:none;pointer-events:auto;touch-action:manipulation;width:clamp(46px,12.5vw,72px);aspect-ratio:1.05/1.45;margin:0;padding:0;border:0;border-radius:8px;background-size:cover;background-position:center;box-shadow:0 4px 12px rgba(0,0,0,.55);cursor:pointer;transition:transform .15s ease,outline-color .15s ease;outline:3px solid transparent;outline-offset:-1px}
-.hs-card + .hs-card{margin-left:calc(clamp(46px,12.5vw,72px) * -.38)}
-.hs-card.sel{transform:translateY(-18px) scale(1.1);outline-color:var(--gold);z-index:2}
-.hs-card:active{transform:translateY(-8px) scale(1.05)}
+.hs-card{flex:none;pointer-events:auto;touch-action:manipulation;width:var(--cw);aspect-ratio:1.05/1.45;margin:0;padding:0;border:0;border-radius:8px;background-size:cover;background-position:center;box-shadow:0 4px 12px rgba(0,0,0,.55);cursor:pointer;transition:transform .15s ease,outline-color .15s ease;outline:3px solid transparent;outline-offset:-1px}
+.hs-card + .hs-card{margin-left:calc(var(--cw) * var(--ov))}
+.hs-card.sel{transform:translateY(-10px) scale(1.02);outline-color:var(--gold);z-index:2}
+.hs-card:active{transform:translateY(-4px) scale(1.02)}
+/* Tangan besar (habis makan dalam, 10+ kartu): kartu mengecil supaya kipas tetap muat di layar. */
+#handStrip:has(> .hs-card:nth-child(10)){--cw:clamp(38px,10.5vw,54px)}
 /* Landscape HP pendek: strip lebih pendek supaya seri sendiri (z ~2,9) tetap
    terlihat di atas strip. */
 @media (orientation:landscape) and (max-height:500px){
-  .hs-card{width:clamp(40px,9vw,56px)}
-  .hs-card + .hs-card{margin-left:calc(clamp(40px,9vw,56px) * -.38)}
-  .hs-card.sel{transform:translateY(-12px) scale(1.08)}
+  #handStrip{--cw:clamp(40px,9vw,56px)}
+  .hs-card.sel{transform:translateY(-8px) scale(1.02)}
 }
 /* ===== paksa landscape: DIHAPUS — portrait diizinkan, kamera fit() menyesuaikan ===== */
 #rotate{display:none;position:fixed;inset:0;z-index:9000;background:#120e0c;color:var(--tx);flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px}
@@ -141,21 +142,26 @@ button:disabled{opacity:.5;cursor:wait}
 @media (max-width:980px){.pl small{display:none}#log{width:210px}}
 /* ===== layar kecil: rampingkan chrome supaya meja dapat tempat ===== */
 @media (max-width:700px){
-  :root{--hh:52px;--fh:52px}
+  :root{--hh:52px;--fh:104px}
   #toolbar button{width:34px;height:34px;font-size:15px}
   #toolbar #langBtn,#toolbar #sizeBtn{padding:0 8px;font-size:12px}
   .av{width:30px;height:30px;font-size:16px}
   .avwrap{width:30px;height:30px}.tring{width:36px;height:36px}
   .pn{font-size:11px}
-  #msg{font-size:12px}
+  #msg{font-size:12px;max-height:44px}
   #actions button{padding:9px 12px;font-size:12px}
-  /* Bottombar boleh membungkus: di layar sempit #status+#msg sudah memenuhi
-     baris pertama, jadi tombol aksi (BUANG, Meld, dsb.) terdesak keluar
-     viewport ke kanan dan tidak bisa disentuh. Dengan wrap, #actions jadi
-     baris keduanya sendiri, terpusat. Saat semua tombolnya display:none,
-     baris ini tingginya 0 jadi tidak makan tempat. */
-  #bottombar{flex-wrap:wrap;height:auto;min-height:52px}
-  #actions{flex:1 1 100%;justify-content:center;margin-top:2px}
+  /* Bar bawah dua baris dengan tinggi TETAP (104px): baris 1 #status+#msg
+     (#msg dipotong 2 baris) dan baris 2 #actions (tinggi 38px dicadangkan
+     meski tombolnya belum tampil). Jadi tinggi #bottombar dan posisi strip
+     tangan tidak berubah saat isi pesan berubah atau tombol muncul/hilang.
+     Sebelumnya height:auto membuat bar membalon dan strip bergeser. */
+  #bottombar{flex-wrap:wrap;height:var(--fh);min-height:var(--fh);align-content:space-between}
+  #actions{flex:1 1 100%;justify-content:center;margin-top:0;min-height:38px}
+}
+/* Landscape HP pendek: bar bawah lebih ramping (pesan 1 baris). */
+@media (max-width:700px) and (orientation:landscape){
+  :root{--fh:88px}
+  #msg{max-height:28px}
 }
 @media (max-width:700px) and (orientation:portrait){
   /* Portrait: HUD satu baris penuh, toolbar baris kedua — nama pemain tetap terbaca. */

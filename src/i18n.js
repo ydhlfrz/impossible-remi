@@ -3,7 +3,7 @@ const D = {
   id: {
     'menu.sub': 'Nikmati permainan Remi tradisional yang mustahil!',
     'menu.room': 'ROOM (TARGET SKOR)', 'menu.level': 'LEVEL BOT',
-    'menu.play': '▶ MAIN', 'menu.help': '❓ CARA MAIN', 'menu.settings': '⚙️ PENGATURAN',
+    'menu.play': '▶ MAIN', 'menu.help': '❓ CARA MAIN', 'menu.settings': '⚙️ PENGATURAN', 'menu.install': '📲 INSTALL APLIKASI',
     'settings.title': '⚙️ Pengaturan', 'settings.music': 'Volume Musik', 'settings.sfx': 'Volume Efek Suara', 'settings.lang': 'Bahasa', 'settings.close': 'Tutup',
     'prof.title': '👤 Profil Pemain', 'prof.name': 'NAMA', 'prof.namePh': 'Masukkan nama...',
     'prof.avatar': 'PILIH AVATAR', 'prof.upload': '📷 Unggah Foto', 'prof.start': '▶ Mulai Bermain', 'prof.back': '← Kembali',
@@ -101,7 +101,7 @@ const D = {
   en: {
     'menu.sub': 'Enjoy the traditional Remi game that is impossible!',
     'menu.room': 'ROOM (TARGET SCORE)', 'menu.level': 'BOT LEVEL',
-    'menu.play': '▶ PLAY GAME', 'menu.help': '❓ HOW TO PLAY', 'menu.settings': '⚙️ SETTINGS',
+    'menu.play': '▶ PLAY GAME', 'menu.help': '❓ HOW TO PLAY', 'menu.settings': '⚙️ SETTINGS', 'menu.install': '📲 INSTALL APP',
     'settings.title': '⚙️ Settings', 'settings.music': 'Music Volume', 'settings.sfx': 'Sound Effects Volume', 'settings.lang': 'Language', 'settings.close': 'Close',
     'prof.title': '👤 Player Profile', 'prof.name': 'NAME', 'prof.namePh': 'Enter your name...',
     'prof.avatar': 'CHOOSE AVATAR', 'prof.upload': '📷 Upload Photo', 'prof.start': '▶ Start Playing', 'prof.back': '← Back',
