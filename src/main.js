@@ -1352,7 +1352,7 @@ const mv = new T.Vector2();
 function pick(e) {
   const rc = $('c').getBoundingClientRect();
   const px = e.clientX - rc.left, py = e.clientY - rc.top;
-  mv.set((px / rc.width) * 2 - 1, -((py / rc.height) * 2 + 1));
+  mv.set((px / rc.width) * 2 - 1, -((py / rc.height) * 2 - 1));
   ray.setFromCamera(mv, cam);
   const h = ray.intersectObjects(root.children, true).find(x => x.object.visible && x.object.userData.u && x.object.userData.u.t);
   if (h) return h.object.userData.u;
