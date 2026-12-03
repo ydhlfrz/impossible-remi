@@ -1174,6 +1174,7 @@ function hud() {
   const h = $('hud'), st = $('status');
   const show = phase !== 'init';
   h.style.visibility = st.style.visibility = show ? 'visible' : 'hidden';
+  $('leaveBtn').style.display = show ? '' : 'none';
   if (!show) return;
   const lead = Math.max(...P.map(p => p.score));
   h.innerHTML = P.map((p, i) => {
@@ -1480,6 +1481,7 @@ if (!startMenuModal) {
       
       <button id="startGameBtn" data-i18n="menu.play"></button>
       <button id="menuHelpBtn" data-i18n="menu.help"></button>
+      <button id="menuSettingsBtn" data-i18n="menu.settings"></button>
     </div>
   `;
   document.body.appendChild(startMenuModal);
@@ -1540,6 +1542,20 @@ if (!helpModal) {
   helpModal.className = 'modal';
   helpModal.innerHTML = `<div><button id="closeHelp">✕</button><h2 data-i18n="help.title"></h2><div data-i18n="help.body"></div><button id="gotItBtn" data-i18n="help.gotIt"></button></div>`;
   document.body.appendChild(helpModal);
+}
+
+// Modal Pop-Up Pengaturan (volume musik & SFX, bahasa)
+let settingsModal = $('settingsModal');
+if (!settingsModal) {
+  settingsModal = document.createElement('div');
+  settingsModal.id = 'settingsModal';
+  settingsModal.className = 'modal';
+  settingsModal.innerHTML = `<div><button id="closeSettings">✕</button><h2 data-i18n="settings.title"></h2>
+    <div class="opt"><span data-i18n="settings.music"></span><div class="setrow"><input id="musicVol" type="range" min="0" max="100" step="1"><b id="musicVolVal"></b></div></div>
+    <div class="opt"><span data-i18n="settings.sfx"></span><div class="setrow"><input id="sfxVol" type="range" min="0" max="100" step="1"><b id="sfxVolVal"></b></div></div>
+    <div class="opt"><span data-i18n="settings.lang"></span><div class="seg" id="langSeg"><button data-v="id">Indonesia</button><button data-v="en">English</button></div></div>
+    <button id="settingsCloseBtn" data-i18n="settings.close"></button></div>`;
+  document.body.appendChild(settingsModal);
 }
 
 // Event Listeners Start Menu & Help Modal
@@ -1652,6 +1668,23 @@ $('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('prof
 $('menuHelpBtn').onclick = () => {
   helpModal.style.display = 'flex';
 };
+
+// ---- modal Pengaturan ----
+function openSettings() {
+  const a = SND.getState();
+  $('musicVol').value = Math.round((a.musicVol ?? 0.5) * 100);
+  $('musicVolVal').textContent = $('musicVol').value + '%';
+  $('sfxVol').value = Math.round((a.sfxVol ?? 1) * 100);
+  $('sfxVolVal').textContent = $('sfxVol').value + '%';
+  document.querySelectorAll('#langSeg button').forEach(b => b.classList.toggle('sel', b.dataset.v === getLang()));
+  settingsModal.style.display = 'flex';
+}
+$('menuSettingsBtn').onclick = openSettings;
+$('closeSettings').onclick = () => { settingsModal.style.display = 'none'; };
+$('settingsCloseBtn').onclick = () => { settingsModal.style.display = 'none'; };
+$('musicVol').addEventListener('input', e => { SND.init(); SND.setMusicVol(e.target.value / 100); $('musicVolVal').textContent = e.target.value + '%'; });
+$('sfxVol').addEventListener('input', e => { SND.init(); SND.setSfxVol(e.target.value / 100); $('sfxVolVal').textContent = e.target.value + '%'; SND.play('click'); });
+bindSeg('langSeg', getLang(), v => { setLang(v); applyI18n(); updateLangBtn(); });
 
 helpBtn.onclick = () => { 
   helpModal.style.display = 'flex'; 
@@ -1964,7 +1997,10 @@ setInterval(() => { // hitung mundur batas waktu giliran / jeda antar ronde
   if (v.phase === 'between') { const el = $('onTimer'); if (el) el.textContent = text; }
   else if (isPlayPhase(v.phase)) { const t = document.querySelector('.pl.on .tmr'); if (t) t.textContent = text; }
 }, 250);
-$('leaveBtn').onclick = () => { if (ONLINE) ONLINE.api.leave(true); };
+$('leaveBtn').onclick = () => {
+  if (ONLINE) ONLINE.api.leave(true);
+  else if (phase !== 'init' && confirm(tr('exit.confirm'))) backToMenu();
+};
 
 // ---- ukuran kartu (S / M / L) ----
 function updateSizeBtn() { $('sizeBtn').textContent = '🔍 ' + SZ().name; }
