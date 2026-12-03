@@ -1521,6 +1521,7 @@ if (!startMenuModal) {
       <button id="startGameBtn" data-i18n="menu.play"></button>
       <button id="menuHelpBtn" data-i18n="menu.help"></button>
       <button id="menuSettingsBtn" data-i18n="menu.settings"></button>
+      <button id="menuInstallBtn" data-i18n="menu.install" style="display:none"></button>
     </div>
   `;
   document.body.appendChild(startMenuModal);
@@ -1719,6 +1720,26 @@ function openSettings() {
   settingsModal.style.display = 'flex';
 }
 $('menuSettingsBtn').onclick = openSettings;
+
+// ---- PWA: tombol Install (hanya muncul bila browser menawarkan pemasangan) ----
+let deferredInstall = null;
+const installBtn = $('menuInstallBtn');
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstall = e;
+  if (installBtn) installBtn.style.display = 'block';
+});
+if (installBtn) installBtn.onclick = async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  try { await deferredInstall.userChoice; } catch (err) {}
+  deferredInstall = null;
+  installBtn.style.display = 'none';
+};
+window.addEventListener('appinstalled', () => {
+  deferredInstall = null;
+  if (installBtn) installBtn.style.display = 'none';
+});
 $('closeSettings').onclick = () => { settingsModal.style.display = 'none'; };
 $('settingsCloseBtn').onclick = () => { settingsModal.style.display = 'none'; };
 $('musicVol').addEventListener('input', e => { SND.init(); SND.setMusicVol(e.target.value / 100); $('musicVolVal').textContent = e.target.value + '%'; });
@@ -2167,3 +2188,10 @@ fit();
 clearCards();
 requestAnimationFrame(tick);
 render();
+
+// ---- PWA: daftarkan service worker (kegagalan registrasi tidak mengganggu game) ----
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
