@@ -1,6 +1,6 @@
 // Audio prosedural (Web Audio API): BGM generatif + efek suara. Tanpa aset eksternal.
 let ctx = null, master, musicBus, sfxBus, melIn, delay, noiseBuf, timer = null, nextT = 0, step = 0;
-const st = { music: true, sfx: true };
+const st = { music: true, sfx: true, musicVol: 0.5, sfxVol: 1 };
 try { Object.assign(st, JSON.parse(localStorage.getItem('remiAudio') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('remiAudio', JSON.stringify(st)); } catch (e) {} };
 const R = (a, b) => a + Math.random() * (b - a);
@@ -13,8 +13,8 @@ export function init() {
   ctx = new AC();
   const comp = ctx.createDynamicsCompressor();
   master = ctx.createGain(); master.gain.value = 0.9;
-  musicBus = ctx.createGain(); musicBus.gain.value = st.music ? 0.5 : 0;
-  sfxBus = ctx.createGain(); sfxBus.gain.value = 1;
+  musicBus = ctx.createGain(); musicBus.gain.value = st.music ? st.musicVol : 0;
+  sfxBus = ctx.createGain(); sfxBus.gain.value = st.sfxVol;
   melIn = ctx.createGain();
   delay = ctx.createDelay(1); delay.delayTime.value = 0.38;
   const fb = ctx.createGain(); fb.gain.value = 0.3;
@@ -176,9 +176,9 @@ function sched() {
 }
 function startBgm() {
   if (!ctx || timer || playingExt) return;
-  if (ext.bgm.length) { musicBus.gain.setTargetAtTime(0.5, ctx.currentTime, 0.3); playingExt = true; startExtBgm(); return; }
+  if (ext.bgm.length) { musicBus.gain.setTargetAtTime(st.musicVol, ctx.currentTime, 0.3); playingExt = true; startExtBgm(); return; }
   nextT = ctx.currentTime + 0.15; step = 0;
-  musicBus.gain.setTargetAtTime(0.5, ctx.currentTime, 0.3);
+  musicBus.gain.setTargetAtTime(st.musicVol, ctx.currentTime, 0.3);
   timer = setInterval(sched, 100);
 }
 function stopBgm() {
@@ -189,5 +189,7 @@ function stopBgm() {
 
 export function setMusic(on) { st.music = on; save(); if (!ctx) return; on ? bgmWhenReady() : stopBgm(); }
 export function setSfx(on) { st.sfx = on; save(); }
+export function setMusicVol(v) { st.musicVol = Math.min(1, Math.max(0, +v || 0)); save(); if (ctx && st.music) musicBus.gain.setTargetAtTime(st.musicVol, ctx.currentTime, 0.1); }
+export function setSfxVol(v) { st.sfxVol = Math.min(1, Math.max(0, +v || 0)); save(); if (ctx) sfxBus.gain.setTargetAtTime(st.sfxVol, ctx.currentTime, 0.1); }
 export function getState() { return { ...st }; }
 export function setHidden(h) { if (!ctx) return; h ? ctx.suspend() : ctx.resume(); }
