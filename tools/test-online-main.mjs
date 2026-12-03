@@ -66,7 +66,7 @@ const fakeApi = (reply) => { const calls = []; return { calls, send: async a => 
   // Langsung: hanya event sendiri (meld kursi 1 = kita) & remi; gerakan bot pertama
   // (draw) dimainkan antrean, sisanya menunggu giliran antrean.
   ok('langsung: event sendiri + remi saja', g.rec.snd.filter(x => x !== 'turn'), ['meld', 'remi', 'draw']);
-  ok('langsung: log & skor melayang event sendiri + remi saja', [g.rec.log.map(l => l[0]), g.rec.pop, g.rec.ban.length], [[0, 1, 2], ['+15'], 2]);
+  ok('langsung: log & skor melayang event sendiri + remi saja', [g.rec.log.map(l => l[0]), g.rec.pop, g.rec.ban.length], [[0, 1, 2], ['+15'], 3]);
   ok('gerakan bot berikutnya masih antre', g.st().ONLINE.botFxQ.length, 2);
   g.drainTimers();
   ok('setelah antrean habis: semua suara berurutan', g.rec.snd.filter(x => x !== 'turn'), ['meld', 'remi', 'draw', 'discard', 'pluck']);
@@ -74,7 +74,12 @@ const fakeApi = (reply) => { const calls = []; return { calls, send: async a => 
   ok('kartu buangan diterbangkan dari kursi bot ke pool', g.rec.flight, [[20, 0.1, 20]]);
   ok('buangan sendiri tidak diberi titik awal', (() => { const g2 = make(); g2.onlineStart({ code: 'A' }, fakeApi({})); g2.onlineApply({ view: viewFor(st, 1, 1), events: [{ seq: 1, type: 'discard', seat: 1, card: C(1, 9) }] }); return g2.spawnHint[C(1, 9).id] === undefined; })());
   ok('log memakai indeks lokal & kunci terjemahan', g.rec.log.map(l => l[0]), [0, 1, 2, 2, 1]);
-  ok('skor melayang & banner REMI', [g.rec.pop, g.rec.ban.length], [['+15', '-50'], 2]);
+  // 5 banner: giliran P0, REMI, giliran P3 (antrean), giliran P2 (antrean),
+  // lalu giliran P0 lagi saat antrean habis — yang terakhir ini artefak tes:
+  // view tes tidak pernah memajukan cur sementara kursi lain beraksi, di
+  // server asli cur selalu maju mengikuti event.
+  ok('skor melayang & banner REMI', [g.rec.pop, g.rec.ban.length], [['+15', '-50'], 5]);
+  ok('banner giliran bot ikut muncul dari antrean (kursi 3)', g.rec.ban.includes('banner.turnOf{"name":"P3"}'), true);
   ok('banner pertama adalah banner giliran (bukan REMI)', g.rec.ban[0].startsWith('banner.turnOf'), true); }
 
 // ---------- 3. akhir ronde ----------
@@ -242,13 +247,28 @@ const fakeApi = (reply) => { const calls = []; return { calls, send: async a => 
   st.cur = 0;
   g.onlineApply({ seq: 11, view: viewFor(st, 0, 4), events: [] });
   ok('giliran kembali ke pemain: banner Your turn', g.rec.ban.at(-1), 'banner.yourTurn');
-  // Jalur tahan (sync bawa gerakan bot): banner tetap muncul di awal giliran,
-  // bukan setelah antrean habis.
+  // Jalur tahan (sync bawa gerakan bot): di server asli satu giliran bot
+  // jalan utuh dalam satu tick, jadi view yang sampai sudah giliran pemain
+  // berikutnya (cur = 0) — banner giliran bot harus datang dari antrean
+  // event, bukan dari view; banner "Your turn" baru muncul setelah antrean
+  // habis, bukan di awal gerakan bot.
   const g2 = make(); g2.onlineStart({ code: 'A' }, fakeApi({})); g2.onlineApply({ view: viewFor(st, 0, 1), events: [] });
   const before = g2.rec.ban.length;
-  st.cur = 2; st.phase = 'draw';
+  const newBans = () => g2.rec.ban.slice(before);
+  st.cur = 0; st.phase = 'draw';
   g2.onlineApply({ seq: 12, view: viewFor(st, 0, 5), events: [{ seq: 1, type: 'draw', seat: 2 }, { seq: 2, type: 'discard', seat: 2, card: C(0, 7) }] });
-  ok('jalur tahan: banner giliran bot langsung muncul sebelum antrean habis', [g2.rec.ban.length - before, g2.rec.ban.at(-1), g2.st().ONLINE.botFxQ.length], [1, 'banner.turnOf{"name":"P2"}', 1]);
+  ok('jalur tahan: banner giliran bot dari antrean, bukan banner pemain berikutnya', [newBans().length, newBans().at(-1), g2.st().ONLINE.botFxQ.length], [1, 'banner.turnOf{"name":"P2"}', 1]);
+  ok('jalur tahan: banner Your turn belum muncul sebelum antrean habis', newBans().includes('banner.yourTurn'), false);
+  g2.drainTimers();
+  ok('antrean habis: banner Your turn muncul di giliran pemain', g2.rec.ban.at(-1), 'banner.yourTurn');
+  // Dua bot berurutan dalam satu sync: banner tiap bot muncul di awal
+  // gerakan bot itu, lalu banner pemain.
+  const g5 = make(); g5.onlineStart({ code: 'A' }, fakeApi({})); g5.onlineApply({ view: viewFor(st, 0, 1), events: [] });
+  const b5 = g5.rec.ban.length;
+  st.cur = 0; st.phase = 'draw';
+  g5.onlineApply({ seq: 15, view: viewFor(st, 0, 8), events: [{ seq: 1, type: 'draw', seat: 2 }, { seq: 2, type: 'discard', seat: 2, card: C(0, 7) }, { seq: 3, type: 'draw', seat: 3 }, { seq: 4, type: 'discard', seat: 3, card: C(1, 9) }] });
+  g5.drainTimers();
+  ok('dua bot berurutan: banner Bot 2 lalu Bot 3 lalu Your turn', g5.rec.ban.slice(b5), ['banner.turnOf{"name":"P2"}', 'banner.turnOf{"name":"P3"}', 'banner.yourTurn']);
   // Fase antar ronde: tidak ada banner giliran.
   const g3 = make(); g3.onlineStart({ code: 'A' }, fakeApi({})); g3.onlineApply({ view: viewFor(st, 0, 1), events: [] });
   const b3 = g3.rec.ban.length; st.phase = 'between';

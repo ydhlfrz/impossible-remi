@@ -1731,6 +1731,18 @@ function pumpBotFx() {
   }
   ONLINE.botFxBusy = true; ONLINE.botFxActive = true;
   const on = ONLINE; // timer milik antrean ini: abaikan bila pemain sudah keluar/masuk lagi
+  // Banner giliran dari antrean: server menjalankan satu giliran bot utuh
+  // dalam satu tick lalu mengirim satu sync (view akhir sudah giliran pemain
+  // berikutnya), jadi tidak ada view yang pernah menunjukkan cur = bot.
+  // Banner giliran bot — dan pemain lain yang gerakannya ikut antre — diambil
+  // dari kursi event yang sedang dimainkan, sekali tiap giliran (ronde +
+  // kursi). Kuncinya sama dengan onlineTurnBanner supaya tidak dobel dengan
+  // banner dari onlineMsg saat antrean habis.
+  const bk = on.round + ':' + next.e.seat;
+  if (on.lastBanner !== bk) {
+    on.lastBanner = bk;
+    banner(tr('banner.turnOf', { name: next.info.names[next.e.seat] }));
+  }
   if (!pending) msg(tr('online.waiting', { name: next.info.names[next.e.seat] }));
   applyEventStep(next.e, next.info); // perubahan tampilan satu gerakan bot
   playEventFx(next.e, next.info);
@@ -1810,7 +1822,6 @@ function onlineApply(p) {
     }
     selectedHandCards = selectedHandCards.filter(c => P[0].hand.includes(c));
     render();
-    onlineTurnBanner(v); // banner giliran langsung di awal giliran bot, bukan setelah antrean habis
     pumpBotFx();
     return;
   }
