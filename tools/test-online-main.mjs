@@ -19,7 +19,7 @@ const cfg = [0, 1, 2, 3].map(i => ({ uid: 'u' + i, name: 'P' + i, avatar: i }));
 const mkGame = (seed = 5) => { const st = createGame({ seats: cfg, seed }); st.starter = 0; begin(st, 1000); return st; };
 
 const make = () => new Function('mapView', 'eventToUi', 'melds', 'PH', 'toLocal', `
-  let phase='init', cur=0, deck=[], pool=[], plk=[], TARGET=0, roundNo=0, revealCards=false, dealt=false, dealing=false, selectedHandCards=[], meldMode=false, anim=false, pending=false, hover=null, hoverPool=null, ONLINE=null;
+  let phase='init', cur=0, deck=[], pool=[], plk=[], TARGET=0, roundNo=0, revealCards=false, dealt=false, dealing=false, selectedHandCards=[], meldMode=false, anim=false, pending=false, hover=null, hoverPool=null, ONLINE=null, DX=5, pileTop=0.1;
   const P=[0,1,2,3].map(()=>({name:'',hand:[],melds:[],pluckedCards:[],score:0,done:false,remi:false,avatar:null,avatarImg:null}));
   const AVATARS=['a0','a1','a2','a3','a4','a5','a6','a7','a8','a9','a10','a11'];
   const rec={snd:[],log:[],pop:[],ban:[],msgs:[],anims:[],dealingAt:[],prompts:[],results:0,hidden:0,flight:[]};
@@ -34,8 +34,8 @@ const make = () => new Function('mapView', 'eventToUi', 'melds', 'PH', 'toLocal'
   function promptMeldOption(p,text,yes,no){rec.prompts.push({text,yes})} function showOnlineResult(){rec.results++} function hideOnlineResult(){rec.hidden++}
   function resetEatSelection(){selectedHandCards=[];meldMode=false} function clearCards(){} function backToMenu(){} function applyProfile(){}
   ${['canon', 'hintFor', 'isPlayPhase'].map(constSrc).join('\n')}
-  ${['onlineStart', 'onlineMsg', 'playEventFx', 'applyEventStep', 'pumpBotFx', 'applyOnlineView', 'finishOnlineApply', 'onlineApply', 'onlineSend'].map(fnSrc).join('\n')}
-  return { P, rec, spawnHint, cache, stepTimers, drainTimers, timersLeft: () => timers.length, st: () => ({ phase, cur, deck, pool, plk, TARGET, roundNo, revealCards, dealt, dealing, anim, pending, ONLINE, selectedHandCards, meldMode }),
+  ${['onlineStart', 'onlineMsg', 'playEventFx', 'applyEventStep', 'pumpBotFx', 'applyOnlineView', 'finishOnlineApply', 'onlineApply', 'onlineSend', 'retireUnseenMeshes'].map(fnSrc).join('\n')}
+  return { P, rec, spawnHint, cache, retireUnseenMeshes, stepTimers, drainTimers, timersLeft: () => timers.length, st: () => ({ phase, cur, deck, pool, plk, TARGET, roundNo, revealCards, dealt, dealing, anim, pending, ONLINE, selectedHandCards, meldMode }),
     setSel: v => { selectedHandCards = v; }, onlineStart, onlineApply, onlineSend };
 `)(mapView, eventToUi, melds, PH, toLocal);
 
@@ -201,6 +201,28 @@ const fakeApi = (reply) => { const calls = []; return { calls, send: async a => 
   ok('habis: tangan sendiri tidak berubah oleh langkah bot', g.P[0].hand.map(c => c.id), fin.players[0].hand.map(c => c.id));
   ok('habis: giliran kembali ke pemain', g.rec.msgs.at(-1), 'msg.yourTurn');
   ok('habis: tidak ada kartu ganda di pool/tangan (langkah tidak dobel)', (() => { const ids = [...g.st().pool, ...g.P.flatMap(p => p.hand)].map(c => c.id); return new Set(ids).size === ids.length; })(), true); }
+
+// ---------- 5e. kartu pengganti yang hilang tidak diterbangkan ke tumpukan ----------
+// Regresi: tiap discard bot, placeholder tangan terakhir (positional, id >= 100)
+// hilang dari layout dan layout() lama menerbangkannya kembali ke deck —
+// terlihat seperti kartu kedua yang ikut kembali ke stack saat buang.
+// Placeholder yang hilang harus langsung disembunyikan (di posisi deck, supaya
+// kalau dipakai lagi terbang dari deck ke tangan); kartu asli tetap diterbangkan
+// ke deck (efek reshuffle akhir ronde).
+{ const g = make();
+  const mesh = (id, zone) => ({ visible: true, position: { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } }, userData: { zone, wait: 0, t: { x: 1, y: 1, z: 1 } } });
+  g.cache[120] = mesh(120, 'h2'); // placeholder tangan bot (PH.hand)
+  g.cache[5] = mesh(5, 'h0'); // kartu asli pemain
+  g.cache[900] = mesh(900, 'pool'); // kartu tertutup di pool
+  g.cache[7] = mesh(7, 'pool'); // kartu asli di pool (tetap terlihat)
+  g.retireUnseenMeshes({ 7: 1 });
+  ok('placeholder hilang: langsung disembunyikan, tanpa target terbang', [g.cache[120].visible, g.cache[120].userData.t], [false, null]);
+  ok('placeholder disembunyikan di posisi tumpukan (DX, pileTop)', [g.cache[120].position.x, g.cache[120].position.y, g.cache[120].position.z], [5, 0.1, 0]);
+  ok('kartu asli hilang: diterbangkan ke deck', [g.cache[5].userData.zone, g.cache[5].userData.t.x, g.cache[5].visible], ['deck', 5, true]);
+  ok('kartu tertutup (900) tetap diterbangkan ke deck', g.cache[900].userData.zone, 'deck');
+  ok('kartu yang masih terlihat tidak disentuh', [g.cache[7].visible, g.cache[7].userData.zone], [true, 'pool']);
+  g.retireUnseenMeshes({ 120: 1, 5: 1, 900: 1, 7: 1 });
+  ok('semua terlihat: tidak ada yang disembunyikan/diterbangkan', [g.cache[120].visible, g.cache[5].userData.zone], [false, 'deck']); }
 
 // ---------- 6. mengirim aksi ----------
 { const g = make(), api = fakeApi({ ok: true }); g.onlineStart({ code: 'A' }, api);

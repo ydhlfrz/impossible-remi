@@ -965,6 +965,31 @@ function mesh(c) {
   return m;
 }
 
+// Kartu yang tidak ada lagi di layout: kartu ASLI (id 0..51, plus 900 kartu
+// tertutup di pool) diterbangkan kembali ke tumpukan — efek reshuffle yang
+// bagus saat ronde berakhir. Tapi kartu PENGGANTI (placeholder id >= 100:
+// tangan tertutup bot/pemain lain, kartu colok) itu positional — id-nya
+// menandai posisi ke-j di tangan, bukan kartu tertentu. Tiap kali tangan
+// menyusut (discard/meld), placeholder terakhir hilang dari layout, dan
+// kalau ikut diterbangkan ke tumpukan, tiap buangan terlihat seperti ada
+// kartu kedua yang ikut kembali ke stack. Placeholder yang hilang langsung
+// disembunyikan saja (di posisi tumpukan, supaya kalau dipakai lagi mesh-nya
+// terbang dari deck ke tangan seperti kartu baru); layout() di atas sudah
+// menghidupkannya lagi (m.visible = true) begitu id-nya muncul lagi.
+function retireUnseenMeshes(seen) {
+  for (const k in cache) {
+    if (!seen[k]) {
+      const m = cache[k], d = m.userData;
+      if (Number(k) >= 100 && Number(k) !== 900) { m.visible = false; d.t = null; m.position.set(DX, pileTop, 0); continue; }
+      if (d.zone !== 'deck') {
+        d.zone = 'deck';
+        d.wait = 0;
+        d.t = { x: DX, y: pileTop, z: 0, ry: 0, rx: Math.PI / 2, s: 1 };
+      }
+    }
+  }
+}
+
 function layout() {
   if (phase === 'init') {
     pile.visible = false;
@@ -1076,16 +1101,7 @@ function layout() {
     if (fm && fm.emissive) fm.emissive.setHex(it.glow ? 0x7a5c00 : 0x000000);
   });
 
-  for (const k in cache) {
-    if (!seen[k]) {
-      const d = cache[k].userData;
-      if (d.zone !== 'deck') {
-        d.zone = 'deck';
-        d.wait = 0;
-        d.t = { x: DX, y: pileTop, z: 0, ry: 0, rx: Math.PI / 2, s: 1 };
-      }
-    }
-  }
+  retireUnseenMeshes(seen);
 
   const h = Math.max(deck.length, 0) * 0.012 + 0.03;
   pile.scale.z = h / 0.03;
@@ -1679,9 +1695,9 @@ function applyEventStep(e, info) {
 // Gerakan bot di mode online: server menjalankan giliran bot tanpa jeda (tick),
 // jadi satu sync bisa membawa beberapa gerakan bot sekaligus. Supaya tidak
 // muncul serentak seperti tadi, gerakan bot (bukan pemain sendiri) diantrekan dan
-// dimainkan berurutan dengan jeda ~1200ms — mirip jeda bot offline
-// (bot() 1000ms, botDisc() 1100ms), tapi sedikit lebih lambat supaya
-// gerakan bot benar-benar terlihat satu per satu. Keadaan meja TIDAK langsung
+// dimainkan berurutan dengan jeda ~1500ms — lebih lambat dari jeda bot offline
+// (bot() 1000ms, botDisc() 1100ms) supaya gerakan bot benar-benar terlihat
+// satu per satu, tidak terasa kilat. Keadaan meja TIDAK langsung
 // dilompatkan ke view akhir: tiap langkah antrean menerapkan satu event ke
 // tampilan (draw: tumpukan -1 & tangan bot +1 kartu tertutup; eat: pool
 // berkurang; discard: kartu terbang dari kursi bot ke pool), lalu render().
@@ -1705,7 +1721,7 @@ function pumpBotFx() {
   applyEventStep(next.e, next.info); // perubahan tampilan satu gerakan bot
   playEventFx(next.e, next.info);
   render();
-  after(1200, () => { if (ONLINE !== on) return; on.botFxBusy = false; pumpBotFx(); });
+  after(1500, () => { if (ONLINE !== on) return; on.botFxBusy = false; pumpBotFx(); });
 }
 // Terapkan satu view server utuh ke tampilan (salinan yang sama seperti dulu di
 // onlineApply): tumpukan, pool, tangan/melds tiap pemain, fase, giliran, skor.
