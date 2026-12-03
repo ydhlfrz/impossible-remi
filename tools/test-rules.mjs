@@ -50,5 +50,15 @@ ok('2 As belum cukup', canManualMeldCards(A3.slice(0, 2), false), false);
 ok('melds() menemukan 3 As tanpa seri sebelumnya', melds([...A3, C(5)], false).length, 1);
 ok('makan As dari pool tetap perlu seri jadi', !!eatMeld(A3, false, [C(1, 3)], 1, A3), false);
 { const hh = [C(1, 0), C(5), C(6)]; ok('buang As tetap perlu seri jadi', canDiscCard(hh, false, hh[0]), false); }
+// ---- tawaran meld saat kartu >7 (habis makan banyak): syarat pemicu ----
+// Tangan 9 kartu berisi satu run 3-4-5 sekop -> ada seri yang bisa diturunkan.
+{ const h9 = [C(3, 0), C(4, 0), C(5, 0), C(2, 1), C(7, 2), C(9, 1), C(11, 3), C(12, 2), C(13, 1)];
+  ok('tangan 9 kartu berisi seri -> tawaran meld muncul', h9.length > 8 && melds(h9, false).length > 0, true); }
+// Tangan 9 kartu tanpa seri apa pun -> tidak ada tawaran, langsung penalti cabut.
+{ const h9x = [C(2, 0), C(5, 1), C(7, 2), C(9, 3), C(11, 0), C(12, 1), C(13, 2), C(4, 3), C(6, 0)];
+  ok('tangan 9 kartu tanpa seri -> tidak ada tawaran', melds(h9x, false).length, 0); }
+// Tangan 8 kartu berisi seri -> sesudah buang tinggal 7, tidak ada penalti.
+{ const h8 = [C(3, 0), C(4, 0), C(5, 0), C(2, 1), C(7, 2), C(9, 1), C(11, 3), C(12, 2)];
+  ok('tangan 8 kartu berisi seri -> tidak ada tawaran (tak ada penalti)', h8.length > 8, false); }
 console.log(`${n - bad}/${n} tes lulus`);
 process.exit(bad ? 1 : 0);

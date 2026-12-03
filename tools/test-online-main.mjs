@@ -20,6 +20,8 @@ const mkGame = (seed = 5) => { const st = createGame({ seats: cfg, seed }); st.s
 
 const make = () => new Function('mapView', 'eventToUi', 'melds', 'PH', 'toLocal', `
   let phase='init', cur=0, deck=[], pool=[], plk=[], TARGET=0, roundNo=0, revealCards=false, dealt=false, dealing=false, selectedHandCards=[], meldMode=false, anim=false, pending=false, hover=null, hoverPool=null, ONLINE=null, DX=5, pileTop=0.1;
+  let lastMeldAskKey='', offKey='';
+  const meldAskModal={style:{}};
   const P=[0,1,2,3].map(()=>({name:'',hand:[],melds:[],pluckedCards:[],score:0,done:false,remi:false,avatar:null,avatarImg:null}));
   const AVATARS=['a0','a1','a2','a3','a4','a5','a6','a7','a8','a9','a10','a11'];
   const rec={snd:[],log:[],pop:[],ban:[],msgs:[],anims:[],dealingAt:[],prompts:[],results:0,hidden:0,flight:[]};
@@ -34,8 +36,8 @@ const make = () => new Function('mapView', 'eventToUi', 'melds', 'PH', 'toLocal'
   function promptMeldOption(p,text,yes,no){rec.prompts.push({text,yes})} function showOnlineResult(){rec.results++} function hideOnlineResult(){rec.hidden++}
   function resetEatSelection(){selectedHandCards=[];meldMode=false} function clearCards(){} function backToMenu(){} function applyProfile(){}
   ${['canon', 'hintFor', 'isPlayPhase'].map(constSrc).join('\n')}
-  ${['onlineStart', 'onlineMsg', 'onlineTurnBanner', 'playEventFx', 'applyEventStep', 'pumpBotFx', 'applyOnlineView', 'finishOnlineApply', 'onlineApply', 'onlineSend', 'retireUnseenMeshes'].map(fnSrc).join('\n')}
-  return { P, rec, spawnHint, cache, retireUnseenMeshes, stepTimers, drainTimers, timersLeft: () => timers.length, st: () => ({ phase, cur, deck, pool, plk, TARGET, roundNo, revealCards, dealt, dealing, anim, pending, ONLINE, selectedHandCards, meldMode }),
+  ${['onlineStart', 'onlineMsg', 'onlineTurnBanner', 'playEventFx', 'applyEventStep', 'pumpBotFx', 'applyOnlineView', 'finishOnlineApply', 'onlineApply', 'onlineSend', 'retireUnseenMeshes', 'maybeAskMeld', 'askMeld'].map(fnSrc).join('\n')}
+  return { P, rec, spawnHint, cache, retireUnseenMeshes, meldAskModal, stepTimers, drainTimers, timersLeft: () => timers.length, st: () => ({ phase, cur, deck, pool, plk, TARGET, roundNo, revealCards, dealt, dealing, anim, pending, ONLINE, selectedHandCards, meldMode }),
     setSel: v => { selectedHandCards = v; }, onlineStart, onlineApply, onlineSend };
 `)(mapView, eventToUi, melds, PH, toLocal);
 

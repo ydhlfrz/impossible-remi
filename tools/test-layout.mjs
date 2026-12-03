@@ -1,4 +1,4 @@
-import { DECK_X, CARD_SIZES, BOT_MELD_K, tableHalfW, seatX, deckX, poolLayout, handSpacing, meldStep, fitNeed, sortHand, nearestWithin } from '../src/layout.js';
+import { DECK_X, CARD_SIZES, BOT_MELD_K, tableHalfW, seatX, deckX, poolLayout, handSpacing, meldStep, fitNeed, sortHand, nearestWithin, RING_C, timerFrac, timerHue, timerColor } from '../src/layout.js';
 let n = 0, bad = 0;
 const ok = (name, cond) => { n++; if (!cond) { bad++; console.log('GAGAL:', name); } };
 // lebar meja mengikuti rasio layar, dengan batas
@@ -45,5 +45,18 @@ ok('fitNeed monoton terhadap aspect', fitNeed(0.5, 12.5) > fitNeed(1.5, 12.5));
   ok('nearestWithin: titik terdekat dalam radius', nearestWithin(pts, 12, 12, 34).u === 'a');
   ok('nearestWithin: di luar radius -> null', nearestWithin(pts, 100, 100, 34) === null);
   ok('nearestWithin: radius 0 hanya titik persis', nearestWithin(pts, 10, 10, 0).u === 'a'); }
+// ---- timer giliran (cincin avatar) ----
+ok('RING_C = keliling r=20', Math.abs(RING_C - 2 * Math.PI * 20) < 0.001);
+ok('timerFrac: setengah waktu', timerFrac(15000, 30000) === 0.5);
+ok('timerFrac: habis -> 0', timerFrac(0, 30000) === 0);
+ok('timerFrac: lewat batas dijepit ke 0', timerFrac(-5000, 30000) === 0);
+ok('timerFrac: penuh -> 1', timerFrac(30000, 30000) === 1);
+ok('timerFrac: total 0 -> 0', timerFrac(1000, 0) === 0);
+ok('timerHue: penuh = hijau 120', timerHue(1) === 120);
+ok('timerHue: setengah = kuning 60', timerHue(0.5) === 60);
+ok('timerHue: habis = merah 0', timerHue(0) === 0);
+ok('timerHue: makin habis makin merah', timerHue(0.8) > timerHue(0.5) && timerHue(0.5) > timerHue(0.2));
+ok('timerColor: hijau di awal', timerColor(1) === 'hsl(120, 90%, 55%)');
+ok('timerColor: merah di akhir', timerColor(0) === 'hsl(0, 90%, 55%)');
 console.log(`${n - bad}/${n} tes tata letak lulus`);
 process.exit(bad ? 1 : 0);
