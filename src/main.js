@@ -264,7 +264,7 @@ function gained(p) {
     msg(tr('msg.choosing', { name: p.name }));
     after(1100, botDisc);
   } else {
-    msg(tr('msg.discard') + (p.hand.length == 1 ? tr('msg.discardClose') : ''));
+    msg(tr('msg.discard') + (p.hand.length == 1 && hasMeld(p) ? tr('msg.discardClose') : ''));
     maybeAskMeld(); // kartu >7 + ada seri: tawarkan meld manual sebelum penalti cabut
   }
 }
@@ -272,6 +272,7 @@ function gained(p) {
 function discard(p, c, closed) {
   if (ONLINE) { resetEatSelection(); return onlineSend(closed ? { type: 'close' } : { type: 'discard', id: c.id }); }
   if (phase !== 'discard' || p !== P[cur]) return; // klik ganda: 1 giliran hanya boleh membuang 1 kartu
+  if (closed && !hasMeld(p)) { msg(tr('msg.noMeldClose')); return; } // tidak boleh TUTUP sebelum punya seri
   phase = 'wait';
   resetEatSelection();
   p.hand = p.hand.filter(x => x != c);
@@ -1177,7 +1178,7 @@ function hud() {
   }).join('');
   st.innerHTML = `<span class="chip" title="Room ${TARGET} · ${LEVEL_NAMES[LEVEL]}">🎯 ${TARGET}</span><span class="chip">📚 ${deck.length}</span><span class="chip">🗑️ ${pool.length}</span><span class="chip ph">${PHI[phase] || ''} ${tr('ph.' + phase)}</span>`;
   const clEl = $('closeRoundBtn');
-  if (clEl) clEl.style.display = cur == 0 && phase == 'discard' && P[0].hand.length == 1 && !anim ? 'block' : 'none';
+  if (clEl) clEl.style.display = cur == 0 && phase == 'discard' && P[0].hand.length == 1 && hasMeld(P[0]) && !anim ? 'block' : 'none';
   const inDraw = cur == 0 && !anim && phase == 'draw';
   const inDisc = cur == 0 && !anim && phase == 'discard';
   const mm = $('meldModeBtn'), dm = $('doMeldBtn'), cb = $('cancelEatBtn');
@@ -1537,7 +1538,7 @@ if (!closeRoundBtn) {
   document.body.appendChild(closeRoundBtn);
 }
 closeRoundBtn.onclick = () => {
-  if (cur == 0 && phase == 'discard' && P[0].hand.length == 1 && !anim) {
+  if (cur == 0 && phase == 'discard' && P[0].hand.length == 1 && hasMeld(P[0]) && !anim) {
     discard(P[0], P[0].hand[0], true);
   }
 };
@@ -1813,7 +1814,7 @@ function onlineMsg(v) {
   // berputar di antara pemain lain setelah kita selesai).
   onlineTurnBanner(v);
   if (me.done) return msg(tr('msg.remiWait', { name: me.name }));
-  if (v.cur === v.you) return msg(phase === 'draw' ? tr('msg.yourTurn') : phase === 'discard' ? tr('msg.discard') + (P[0].hand.length === 1 ? tr('msg.discardClose') : '') : tr('msg.pluck'));
+  if (v.cur === v.you) return msg(phase === 'draw' ? tr('msg.yourTurn') : phase === 'discard' ? tr('msg.discard') + (P[0].hand.length === 1 && hasMeld(P[0]) ? tr('msg.discardClose') : '') : tr('msg.pluck'));
   msg(tr('online.waiting', { name: v.seats[v.cur].name }));
 }
 // Satu efek event server -> suara, log, skor melayang, banner, titik awal animasi.
