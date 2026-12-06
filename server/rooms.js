@@ -7,7 +7,8 @@ export class ApiError extends Error { constructor(status, code, extra) { super(c
 const E = (s, c, x) => new ApiError(s, c, x);
 export const TARGETS = [300, 500, 1000];
 export const LEVELS = ['easy', 'medium', 'hard'];
-const ROOM_TTL = 6 * 3600, MATCH_WAIT_MS = 20000, LOBBY_MAX_AGE = 120000;
+export const PLAYER_COUNTS = [2, 3, 4];
+const ROOM_TTL = 6 * 3600, LOBBY_MAX_AGE = 120000;
 export const PLAY_IDLE_MS = 10 * 60000, LOBBY_IDLE_MS = 30 * 60000; // tanpa aktivitas: game dibatalkan / lobi dihapus
 export const isEnded = s => s === 'finished' || s === 'abandoned';
 const roomKey = c => 'room:' + c, userKey = u => 'user:' + u;
@@ -21,6 +22,8 @@ const member = u => ({ uid: u.uid, name: u.name, avatar: avatarOf(u) });
 const seatOf = (room, uid) => room.members.findIndex(m => m && m.uid === uid);
 const pickTarget = t => { t = Number(t); if (!TARGETS.includes(t)) throw E(400, 'bad_target'); return t; };
 const pickLevel = l => (LEVELS.includes(l) ? l : 'medium');
+// Jumlah pemain: 2/3/4. Client lama (mis. v2) yang tidak mengirimnya dianggap 4.
+const pickPlayerCount = pc => { if (pc == null || pc === '') return 4; const n = Number(pc); if (!PLAYER_COUNTS.includes(n)) throw E(400, 'bad_player_count'); return n; };
 
 async function setActive(ctx, uid, code) { const u = await ctx.store.get(userKey(uid)); if (u) { u.activeRoom = code; await ctx.store.set(userKey(uid), u); } }
 // Satu putaran: muat semua profil yang dibutuhkan sekaligus (paralel), lalu tulis sekaligus.
@@ -40,7 +43,10 @@ async function saveRoom(ctx, room) {
 function pushEvents(room, list) { for (const e of list) room.events.push({ seq: ++room.seq, e }); if (room.events.length > 300) room.events.splice(0, room.events.length - 300); }
 
 function startGame(ctx, room) {
-  const seats = room.members.map((m, i) => (m ? { uid: m.uid, name: m.name, avatar: m.avatar } : { isBot: true, name: 'Bot ' + (i + 1), level: room.level }));
+  // Online tanpa bot: kursi hanya dari pemain manusia yang sudah bergabung.
+  // startGame hanya dipanggil saat room penuh (addMember) atau host menekan
+  // Start setelah penuh (startRoom) — jadi semua slot sudah terisi.
+  const seats = room.members.filter(Boolean).map(m => ({ uid: m.uid, name: m.name, avatar: m.avatar }));
   room.game = createGame({ seats, target: room.target, rules: ctx.cfg.rules, timers: ctx.cfg.timers });
   room.status = 'playing';
   pushEvents(room, begin(room.game, ctx.now()));
@@ -58,7 +64,7 @@ function payloadFor(ctx, room, user, since = 0) {
   const seat = seatOf(room, user.uid), now = ctx.now();
   const out = {
     code: room.code, status: room.status, v: room.v, seq: room.seq, seat, isHost: room.hostUid === user.uid, serverNow: now,
-    lobby: { public: room.public, target: room.target, level: room.level, hasPassword: !!room.pw, startAt: room.startAt, members: room.members.map(m => m && { uid: m.uid, name: m.name, avatar: m.avatar }) }
+    lobby: { public: room.public, target: room.target, level: room.level, playerCount: room.playerCount || 4, hasPassword: !!room.pw, startAt: room.startAt, members: room.members.map(m => m && { uid: m.uid, name: m.name, avatar: m.avatar }) }
   };
   if (room.game && seat >= 0) {
     // Delta sync: klien yang sudah punya semua event (since >= seq) tidak perlu
@@ -85,10 +91,10 @@ function assertFree(user) { if (user.activeRoom) throw E(409, 'already_in_room',
 
 export async function createRoom(ctx, user, o = {}) {
   assertFree(user);
-  const target = pickTarget(o.target), level = pickLevel(o.level);
+  const target = pickTarget(o.target), level = pickLevel(o.level), playerCount = pickPlayerCount(o.playerCount);
   if (o.password != null && o.password !== '' && (typeof o.password !== 'string' || o.password.length < 4 || o.password.length > 32)) throw E(400, 'bad_password');
   const code = await uniqueCode(ctx);
-  const room = { code, public: false, pw: o.password ? await hashPassword(o.password) : null, hostUid: user.uid, target, level, createdAt: ctx.now(), startAt: null, status: 'lobby', members: [member(user), null, null, null], game: null, events: [], seq: 0, v: 0 };
+  const room = { code, public: false, pw: o.password ? await hashPassword(o.password) : null, hostUid: user.uid, target, level, playerCount, createdAt: ctx.now(), startAt: null, status: 'lobby', members: Array.from({ length: playerCount }, (_, i) => (i === 0 ? member(user) : null)), game: null, events: [], seq: 0, v: 0 };
   await saveRoom(ctx, room); await setActive(ctx, user.uid, code);
   return payloadFor(ctx, room, user);
 }
@@ -112,6 +118,7 @@ export async function startRoom(ctx, user, codeIn) {
     if (!room) throw E(404, 'room_not_found');
     if (room.hostUid !== user.uid) throw E(403, 'not_host');
     if (room.status !== 'lobby') throw E(409, 'room_started');
+    if (!room.members.every(Boolean)) throw E(409, 'room_not_full'); // Start hanya bila kursi penuh
     startGame(ctx, room); await saveRoom(ctx, room);
     return payloadFor(ctx, room, user);
   });
@@ -144,7 +151,7 @@ export async function syncRoom(ctx, user, codeIn, since = 0) {
   if (seatOf(peek, user.uid) < 0) throw E(403, 'not_member');
   const idle = ctx.now() - (peek.lastAct || peek.createdAt);
   const stale = (peek.status === 'playing' && idle > PLAY_IDLE_MS) || (peek.status === 'lobby' && idle > LOBBY_IDLE_MS);
-  const due = stale || (peek.status === 'lobby' && peek.public && peek.startAt && ctx.now() >= peek.startAt) || (peek.status === 'playing' && needsTick(peek.game, ctx.now()));
+  const due = stale || (peek.status === 'playing' && needsTick(peek.game, ctx.now()));
   if (!due) return payloadFor(ctx, peek, user, since);
   return locked(ctx, code, async () => {
     const room = await loadRoom(ctx, code);
@@ -155,8 +162,7 @@ export async function syncRoom(ctx, user, codeIn, since = 0) {
     if ((room.status === 'playing' && idle2 > PLAY_IDLE_MS) || (room.status === 'lobby' && idle2 > LOBBY_IDLE_MS)) {
       room.status = 'abandoned'; changed = true; // tidak ada aktivitas: batalkan & bebaskan pemain
       await setActiveMany(ctx, room.members.filter(Boolean).map(m => m.uid), null);
-    } else if (room.status === 'lobby' && room.public && room.startAt && ctx.now() >= room.startAt) { startGame(ctx, room); changed = true; } // pencarian lawan: isi bot
-    else if (room.status === 'playing') {
+    } else if (room.status === 'playing') {
       const ev = tick(room.game, ctx.now());
       if (ev.length) { pushEvents(room, ev); changed = true; await afterEngine(ctx, room); }
     }
@@ -178,20 +184,21 @@ export async function actRoom(ctx, user, codeIn, action, since = 0) {
     return { ok: r.ok, error: r.error, ...payloadFor(ctx, room, user, since) };
   });
 }
-// pencarian lawan otomatis: masuk lobi publik yang masih ada kursi, atau buat baru. Penuh -> main; 20 dtk -> sisa kursi diisi bot.
+// pencarian lawan otomatis: masuk lobi publik yang masih ada kursi DAN jumlah
+// pemainnya sama, atau buat baru. Penuh -> main. Tidak ada lagi isi bot.
 export async function quickMatch(ctx, user, o = {}) {
-  const target = pickTarget(o.target ?? 300), level = pickLevel(o.level);
+  const target = pickTarget(o.target ?? 300), level = pickLevel(o.level), playerCount = pickPlayerCount(o.playerCount);
   if (user.activeRoom) {
     const r = await loadRoom(ctx, user.activeRoom);
     if (r && !isEnded(r.status) && seatOf(r, user.uid) >= 0) return payloadFor(ctx, r, user);
     await setActive(ctx, user.uid, null); user.activeRoom = null;
   }
-  return ctx.store.withLock('lock:mm:' + target, async () => {
-    const key = 'open:' + target, list = (await ctx.store.get(key)) || [], keep = [];
+  return ctx.store.withLock('lock:mm:' + target + ':' + playerCount, async () => {
+    const key = 'open:' + target + ':' + playerCount, list = (await ctx.store.get(key)) || [], keep = [];
     let result = null;
     for (const code of list) {
       const room = await loadRoom(ctx, code);
-      if (!room || room.status !== 'lobby' || !room.public || ctx.now() - room.createdAt > LOBBY_MAX_AGE || room.members.every(Boolean)) continue;
+      if (!room || room.status !== 'lobby' || !room.public || ctx.now() - room.createdAt > LOBBY_MAX_AGE || (room.playerCount || 4) !== playerCount || room.members.every(Boolean)) continue;
       keep.push(code);
       if (!result) result = await locked(ctx, code, async () => {
         const fresh = await loadRoom(ctx, code);
@@ -202,7 +209,7 @@ export async function quickMatch(ctx, user, o = {}) {
     }
     if (result) { await ctx.store.set(key, keep, 3600); return result; }
     const code = await uniqueCode(ctx);
-    const room = { code, public: true, pw: null, hostUid: user.uid, target, level, createdAt: ctx.now(), startAt: ctx.now() + MATCH_WAIT_MS, status: 'lobby', members: [member(user), null, null, null], game: null, events: [], seq: 0, v: 0 };
+    const room = { code, public: true, pw: null, hostUid: user.uid, target, level, playerCount, createdAt: ctx.now(), startAt: null, status: 'lobby', members: Array.from({ length: playerCount }, (_, i) => (i === 0 ? member(user) : null)), game: null, events: [], seq: 0, v: 0 };
     await saveRoom(ctx, room); await setActive(ctx, user.uid, code);
     await ctx.store.set(key, [...keep, code], 3600);
     return payloadFor(ctx, room, user);

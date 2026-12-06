@@ -9,8 +9,8 @@ const esc = x => String(x).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;
 
 export function initOnline(hooks) {
   const ENV = (import.meta && import.meta.env) || {};
-  let auth = null, net = null, user = null, client = null, inGame = false, room = null, recvAt = 0, timer = null;
-  let target = 300, level = 'medium', mode = 'login', avSel = 0;
+  let auth = null, net = null, user = null, client = null, inGame = false, room = null, timer = null;
+  let target = 300, players = 4, mode = 'login', avSel = 0;
   const avImgs = new Map();
 
   // ---------- backend (Supabase bila dikonfigurasi, kalau tidak server lokal) ----------
@@ -51,7 +51,7 @@ export function initOnline(hooks) {
     <div class="hd"><div class="avprev" id="lbAvPrev"></div><div><b id="lbName"></b><small id="lbChips"></small></div></div>
     <button id="lbResume" style="display:none"></button>
     <div class="sec"><div class="opt"><span data-i18n="lobby.room"></span><div class="seg" id="lbRoomSeg"><button data-v="300">300</button><button data-v="500">500</button><button data-v="1000">1000</button></div></div>
-      <div class="opt"><span data-i18n="lobby.level"></span><div class="seg" id="lbLevelSeg"><button data-v="easy">Easy</button><button data-v="medium">Medium</button><button data-v="hard">Hard</button></div></div></div>
+      <div class="opt"><span data-i18n="lobby.players"></span><div class="seg" id="lbPlayersSeg"><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div></div></div>
     <div class="sec"><div class="opt"><span data-i18n="lobby.quick"></span></div><button id="lbFind" data-i18n="lobby.find"></button></div>
     <div class="sec"><div class="opt"><span data-i18n="lobby.create"></span></div>
       <div class="lrow"><input id="lbPw" type="password" maxlength="32" data-i18n-ph="lobby.password" autocomplete="off"><button id="lbCreate" data-i18n="lobby.createBtn"></button></div></div>
@@ -122,7 +122,7 @@ export function initOnline(hooks) {
     const seg = $(id);
     seg.querySelectorAll('button').forEach(b => { b.classList.toggle('sel', b.dataset.v == String(cur)); b.onclick = () => { seg.querySelectorAll('button').forEach(x => x.classList.toggle('sel', x === b)); set(b.dataset.v); hooks.sound && hooks.sound('click'); }; });
   }
-  bindSeg('lbRoomSeg', target, v => (target = +v)); bindSeg('lbLevelSeg', level, v => (level = v));
+  bindSeg('lbRoomSeg', target, v => (target = +v)); bindSeg('lbPlayersSeg', players, v => (players = +v));
   function paintAvatar() {
     const img = user && user.avatar && user.avatar.img;
     $('lbAvPrev').innerHTML = img ? '' : AVE[(user && user.avatar && user.avatar.i) || 0];
@@ -137,8 +137,8 @@ export function initOnline(hooks) {
     show(lobbyModal, true);
   }
   $('lbResume').onclick = () => run(() => net.sync(user.activeRoom));
-  $('lbFind').onclick = () => run(() => net.quickMatch(target, level));
-  $('lbCreate').onclick = () => run(() => net.createRoom({ target, level, password: $('lbPw').value || undefined }));
+  $('lbFind').onclick = () => run(() => net.quickMatch(target, undefined, players));
+  $('lbCreate').onclick = () => run(() => net.createRoom({ target, playerCount: players, password: $('lbPw').value || undefined }));
   $('lbJoin').onclick = () => run(() => net.joinRoom($('lbCode').value, $('lbJoinPw').value));
   $('lbSave').onclick = async () => { try { user = await net.profile({ name: $('lbNameIn').value, avatar: { i: avSel } }); $('lbName').textContent = user.name; paintAvatar(); lbErr('saved', true); } catch (e) { lbErr(errCode(e)); } };
   $('lbBack').onclick = () => { hideAll(); show($('startMenuModal'), true); };
@@ -158,7 +158,6 @@ export function initOnline(hooks) {
   function onUpdate(p) {
     if (!client) return; // pembaruan terlambat setelah keluar ruang: abaikan (jangan memulai game lagi)
     if (p.error) { stopClient(); leaveUi(); return; }
-    recvAt = Date.now();
     if (p.status === 'lobby') { room = p; paintRoom(); return; }
     if (!inGame) { hideAll(); clearInterval(timer); hooks.startOnline(p, api); inGame = true; }
     hooks.applyOnline(p);
@@ -170,17 +169,19 @@ export function initOnline(hooks) {
     $('rmMembers').innerHTML = p.lobby.members.map(m => m
       ? `<div class="mem"><span class="av" style="--c:#42a5f5">${m.avatar === 'img' ? '👤' : AVE[m.avatar] || AVE[0]}</span><b>${esc(m.name)}</b>${m.uid === p.lobby.members[0].uid ? `<em>${tr('room.host')}</em>` : ''}</div>`
       : `<div class="mem empty"><span class="av" style="--c:#555">·</span>${tr('room.empty')}</div>`).join('');
+    // Start hanya bisa ditekan host saat kursi sudah penuh (2/3/4 sesuai pilihan room).
+    const joined = p.lobby.members.filter(Boolean).length, total = p.lobby.playerCount || p.lobby.members.length;
     $('rmStart').style.display = p.isHost ? '' : 'none';
+    $('rmStart').disabled = joined < total;
     clearInterval(timer);
     const tick = () => {
       const info = $('rmInfo');
-      if (p.lobby.public && p.lobby.startAt) info.textContent = tr('room.autoStart', { s: Math.max(0, Math.ceil((p.lobby.startAt - (p.serverNow + Date.now() - recvAt)) / 1000)) });
-      else info.textContent = p.isHost ? '' : tr('room.waitHost');
+      info.textContent = joined < total ? tr('room.waiting', { n: joined, total }) : p.isHost ? tr('room.fullHost') : tr('room.waitHost');
     };
     tick(); timer = setInterval(tick, 500);
   }
   $('rmCopy').onclick = async () => { try { await navigator.clipboard.writeText($('rmCode').textContent); $('rmCopy').textContent = tr('room.copied'); setTimeout(() => ($('rmCopy').textContent = tr('room.copy')), 1500); } catch (e) {} };
-  $('rmStart').onclick = () => net.startRoom(client.code).then(p => client.kick()).catch(() => {});
+  $('rmStart').onclick = () => net.startRoom(client.code).then(() => client.kick()).catch(() => client.kick());
   $('rmLeave').onclick = () => leaveGame(false);
   const stopClient = () => { if (client) client.stop(); client = null; clearInterval(timer); };
   function leaveUi() { inGame = false; room = null; if (hooks.stopOnline) hooks.stopOnline(); hideAll(); user ? openLobbyFresh() : show($('startMenuModal'), true); }

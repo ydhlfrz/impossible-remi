@@ -24,7 +24,7 @@ export class Net {
   login(username, password) { return this.call('POST', '/api/login', { body: { username, password } }).then(d => this._auth(d)); }
   me() { return this.call('GET', '/api/me').then(d => d.user); }
   profile(p) { return this.call('POST', '/api/profile', { body: p }).then(d => d.user); }
-  quickMatch(target, level) { return this.call('POST', '/api/match', { body: { target, level } }); }
+  quickMatch(target, level, playerCount) { return this.call('POST', '/api/match', { body: { target, level, playerCount } }); }
   createRoom(o) { return this.call('POST', '/api/rooms', { body: o }); }
   joinRoom(code, password) { return this.call('POST', '/api/rooms/join', { body: { code, password } }); }
   startRoom(code) { return this.call('POST', '/api/rooms/start', { body: { code } }); }
