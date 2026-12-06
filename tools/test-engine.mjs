@@ -32,6 +32,33 @@ for (const seed of [1, 2, 3, 4, 5, 6]) {
   ok(`bot-only seed ${seed}: game berakhir`, st.phase === 'gameover' && st.winner !== null);
 }
 
+// 2b. permainan 2 dan 3 kursi (online tanpa bot): bagi 7 kartu tiap kursi,
+// giliran berputar, kartu utuh, game berakhir dengan pemenang
+const cfgN = n => Array.from({ length: n }, (_, i) => ({ uid: 'u' + i, name: 'P' + i }));
+const cfgBotsN = n => Array.from({ length: n }, (_, i) => ({ isBot: true, name: 'Bot' + i, level: 'medium' }));
+for (const n of [2, 3]) {
+  const st = createGame({ seats: cfgN(n), seed: 11 });
+  st.starter = 0; begin(st, T0);
+  ok(`game ${n} kursi: tiap kursi 7 kartu`, st.seats.map(s => s.hand.length), Array(n).fill(7));
+  ok(`game ${n} kursi: 52 kartu utuh setelah dibagi`, invariants(st));
+  ok(`game ${n} kursi: giliran pertama kursi 0`, [st.cur, st.phase], [0, 'draw']);
+  ok(`game ${n} kursi: view punya ${n} kursi`, viewFor(st, 0, T0).seats.length, n);
+  // giliran berputar 0 -> 1 -> ... -> 0 (tarik + buang tiap giliran)
+  const first = st.seats[0].hand[0];
+  act(st, 0, { type: 'draw' }, T0);
+  ok(`game ${n} kursi: setelah tarik, tangan 8 kartu`, st.seats[0].hand.length, 8);
+  act(st, 0, { type: 'discard', id: first.id }, T0);
+  ok(`game ${n} kursi: setelah buang, giliran pindah ke kursi 1`, st.cur, 1);
+  for (const seed of [1, 2, 3]) {
+    const g = createGame({ seats: cfgBotsN(n), seed, target: 150, rules: { leftoverMult: 0.5 } });
+    begin(g, T0, { maxSteps: 25 });
+    let iters = 0, allOk = true;
+    while (g.phase !== 'gameover' && iters++ < 20000) { tick(g, T0, { maxSteps: 25 }); if (!invariants(g)) { allOk = false; break; } }
+    ok(`bot-only ${n} kursi seed ${seed}: kartu selalu utuh`, allOk);
+    ok(`bot-only ${n} kursi seed ${seed}: game berakhir`, g.phase === 'gameover' && g.winner !== null);
+  }
+}
+
 // 3. timer 30 detik & autopilot
 { const st = fresh(1, 7);
   ok('giliran pemain: fase tarik', [st.cur, st.phase], [0, 'draw']);

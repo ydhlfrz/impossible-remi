@@ -15,6 +15,19 @@ const ids = (o, out = []) => { if (Array.isArray(o)) o.forEach(x => ids(x, out))
 
 // ---------- A. pemetaan tampilan ----------
 ok('toLocal/toSeat saling berbalik', [0, 1, 2, 3].every(you => [0, 1, 2, 3].every(s => toSeat(toLocal(s, you), you) === s)));
+ok('toLocal/toSeat 2 kursi saling berbalik', [0, 1].every(you => [0, 1].every(s => toSeat(toLocal(s, you, 2), you, 2) === s)));
+ok('toLocal/toSeat 3 kursi saling berbalik', [0, 1, 2].every(you => [0, 1, 2].every(s => toSeat(toLocal(s, you, 3), you, 3) === s)));
+for (const nn of [2, 3]) {
+  const cfgN = Array.from({ length: nn }, (_, i) => ({ uid: 'u' + i, name: 'P' + i, avatar: i }));
+  const st = createGame({ seats: cfgN, seed: 5 }); st.starter = 0; begin(st, 1000);
+  for (const you of cfgN.map((_, i) => i)) {
+    const view = viewFor(st, you, 1000), m = mapView(view);
+    ok(`mapView ${nn} kursi, kursi ${you}: ${nn} pemain, sendiri di lokal 0`, [m.players.length, m.players[0].seat, m.players[0].name], [nn, you, 'P' + you]);
+    ok(`mapView ${nn} kursi, kursi ${you}: urutan searah jarum jam`, m.players.map(p => p.seat), Array.from({ length: nn }, (_, l) => (l + you) % nn));
+    ok(`mapView ${nn} kursi, kursi ${you}: tangan sendiri asli`, m.players[0].hand.map(c => c.id), st.seats[you].hand.map(c => c.id));
+    ok(`mapView ${nn} kursi, kursi ${you}: giliran lokal benar`, m.cur, (st.cur - you + nn) % nn);
+  }
+}
 { const st = mkGame();
   for (const you of [0, 1, 2, 3]) {
     const view = viewFor(st, you, 1000), m = mapView(view);

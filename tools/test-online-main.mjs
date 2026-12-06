@@ -34,7 +34,7 @@ const make = () => new Function('mapView', 'eventToUi', 'melds', 'PH', 'toLocal'
   function logEv(i,t){rec.log.push([i,t])} function pop(t){rec.pop.push(t)} function banner(t){rec.ban.push(t)} function msg(t){rec.msgs.push(t)}
   function render(){rec.anims.push(anim);rec.dealingAt.push(dealing)} const W=l=>({x:l*10,z:l*10}), hasMeld=p=>p.melds.length>0, cs=c=>'c'+c.id;
   function promptMeldOption(p,text,yes,no){rec.prompts.push({text,yes})} function showOnlineResult(){rec.results++} function hideOnlineResult(){rec.hidden++}
-  function resetEatSelection(){selectedHandCards=[];meldMode=false} function clearCards(){} function backToMenu(){} function applyProfile(){}
+  function resetEatSelection(){selectedHandCards=[];meldMode=false} function clearCards(){} function backToMenu(){} function applyProfile(){} function setPlayerCount(){}
   ${['canon', 'hintFor', 'isPlayPhase'].map(constSrc).join('\n')}
   ${['onlineStart', 'onlineMsg', 'onlineTurnBanner', 'playEventFx', 'applyEventStep', 'pumpBotFx', 'applyOnlineView', 'finishOnlineApply', 'onlineApply', 'onlineSend', 'retireUnseenMeshes', 'maybeAskMeld', 'askMeld'].map(fnSrc).join('\n')}
   return { P, rec, spawnHint, cache, retireUnseenMeshes, meldAskModal, stepTimers, drainTimers, timersLeft: () => timers.length, st: () => ({ phase, cur, deck, pool, plk, TARGET, roundNo, revealCards, dealt, dealing, anim, pending, ONLINE, selectedHandCards, meldMode }),
