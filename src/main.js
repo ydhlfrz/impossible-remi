@@ -616,15 +616,8 @@ function applyTableWidth(hw) {
   hw = Math.round(hw * 4) / 4;
   if (hw === HWt) return;
   HWt = hw;
-  const sx = seatX(hw);
   DX = deckX(hw);
-  seat[1][0] = sx; seat[3][0] = -sx;
-  PK[1][0] = sx + 1.7; PK[3][0] = -(sx + 1.7);
-  if (playerSprites.length === 4) {
-    playerSprites[0].sprite.position.x = -(sx + 1.3);
-    playerSprites[1].sprite.position.x = sx + 1.4;
-    playerSprites[3].sprite.position.x = -(sx + 1.4);
-  }
+  applySeatLayout(P.length);
   buildTable(hw);
   dirLight.shadow.camera.left = -(hw + 5);
   dirLight.shadow.camera.right = hw + 5;
@@ -808,15 +801,44 @@ function mat(c) {
 }
 
 let DX = DECK_X;
-const seat = [
-  [0, 5.0, 0],
-  [7.2, 0, Math.PI / 2],
-  [0, -5.0, Math.PI],
-  [-7.2, 0, -Math.PI / 2]
-];
-
-// area kartu cabutan tiap pemain (x, z, langkah x, langkah z) - di luar area kartu tangan & seri
-const PK = [[6.4, 4.9, 0.32, 0], [8.9, -2.6, 0, -0.3], [3.2, -6.3, 0.32, 0], [-8.9, 2.6, 0, 0.3]];
+// Tata letak kursi per jumlah pemain (indeks lokal: 0 = Anda di bawah).
+// 2 pemain: lawan di atas. 3 pemain: lawan di kanan & kiri. 4 pemain: seperti semula.
+// Kursi samping (kanan/kiri) mengikuti lebar meja (seatX); area kartu cabutan
+// (PK) dan label nama pemain (sprite) ikut bergeser. Offline selalu 4.
+let seat = [[0, 5.0, 0], [7.2, 0, Math.PI / 2], [0, -5.0, Math.PI], [-7.2, 0, -Math.PI / 2]];
+let PK = [[6.4, 4.9, 0.32, 0], [8.9, -2.6, 0, -0.3], [3.2, -6.3, 0.32, 0], [-8.9, 2.6, 0, 0.3]];
+const seatLayout = (n, hw) => {
+  const sx = seatX(hw);
+  if (n === 2) return [[0, 5.0, 0], [0, -5.0, Math.PI]];
+  if (n === 3) return [[0, 5.0, 0], [sx, 0, Math.PI / 2], [-sx, 0, -Math.PI / 2]];
+  return [[0, 5.0, 0], [sx, 0, Math.PI / 2], [0, -5.0, Math.PI], [-sx, 0, -Math.PI / 2]];
+};
+const pkLayout = (n, hw) => {
+  const sx = seatX(hw);
+  const all = [[6.4, 4.9, 0.32, 0], [sx + 1.7, -2.6, 0, -0.3], [3.2, -6.3, 0.32, 0], [-(sx + 1.7), 2.6, 0, 0.3]];
+  if (n === 2) return [all[0], all[2]];
+  if (n === 3) return [all[0], all[1], all[3]];
+  return all;
+};
+const spriteLayout = (n, hw) => {
+  const sx = seatX(hw);
+  const all = [[-8.5, 1.2, 5.2], [sx + 1.4, 1.2, 0], [0, 1.2, -6.6], [-(sx + 1.4), 1.2, 0]];
+  if (n === 2) return [all[0], all[2]];
+  if (n === 3) return [all[0], all[1], all[3]];
+  return all;
+};
+function applySeatLayout(n) {
+  if (![2, 3, 4].includes(n)) n = 4;
+  seat = seatLayout(n, HWt);
+  PK = pkLayout(n, HWt);
+  const sp = spriteLayout(n, HWt);
+  playerSprites.forEach((ps, i) => {
+    if (i < sp.length) ps.sprite.position.set(...sp[i]);
+    else ps.sprite.visible = false;
+  });
+}
+// Batas kanan pool: kursi kanan (bila ada), atau sisi kanan meja (2 pemain, lawan di atas).
+const poolRight = () => (P.length === 2 ? seatX(HWt) : seat[1][0]);
 
 function W(i, lx, lz) {
   const [sx, sz, a] = seat[i];
@@ -910,6 +932,8 @@ initPlayerSprites();
 
 function updatePlayerSprites() {
   if (phase === 'init') { playerSprites.forEach(ps => (ps.sprite.visible = false)); return; }
+  // Kursi yang tidak ada (game online 2/3 pemain): sembunyikan labelnya.
+  playerSprites.forEach((ps, i) => { if (i >= P.length) ps.sprite.visible = false; });
   P.forEach((p, i) => {
     const ps = playerSprites[i], g = ps.ctx;
     const turn = i == cur && phase != 'over' && phase != 'deal';
@@ -1004,7 +1028,7 @@ function layout() {
   const SZv = SZ();
   const st = Math.min(12, pool.length);
   const hiK = new Set(cur == 0 && phase == 'draw' && !anim ? eatTargets(P[0].hand, hasMeld(P[0]), pool, selectedHandCards) : []);
-  const PL = poolLayout(SZv, CARD_WF, st, DX, seat[1][0]); // pool dipadatkan agar tidak menabrak tumpukan & area bot
+  const PL = poolLayout(SZv, CARD_WF, st, DX, poolRight()); // pool dipadatkan agar tidak menabrak tumpukan & area bot
   const psp = PL.psp;
 
   pool.forEach((c, idx) => {
@@ -1684,6 +1708,7 @@ function applyProfile() {
 }
 function startGame() {
   SND.init();
+  setPlayerCount(4); // offline selalu 4 kursi (1 manusia + 3 bot)
   P.forEach(p => { p.score = 0; if (p.id) p.level = LEVEL; });
   roundNo = 0;
   newRound();
@@ -1780,6 +1805,7 @@ const isPlayPhase = ph => ph === 'draw' || ph === 'discard' || ph === 'pluck';
 
 function onlineStart(p, api) {
   ONLINE = { api, code: p.code, round: 0, offset: 0, view: null, avatars: {}, lastSeq: null, botFxQ: [], botFxBusy: false, botFxActive: false, pendingFinal: null, lastEat: null, lastBanner: null };
+  setPlayerCount(p.view ? p.view.seats.length : 4); // jumlah kursi dari server (2/3/4)
   anim = false; dealt = false; dealing = false; revealCards = false; hover = null; hoverPool = null;
   resetEatSelection(); clearCards(); cardCanon.clear();
   P.forEach(q => { q.hand = []; q.melds = []; q.pluckedCards = []; q.done = false; q.remi = false; q.score = 0; });
@@ -1791,6 +1817,7 @@ function onlineStart(p, api) {
 }
 function onlineStop() {
   ONLINE = null;
+  setPlayerCount(4); // kembali ke 4 kursi untuk game offline berikutnya
   $('leaveBtn').style.display = 'none';
   backToMenu();
   P.forEach((q, i) => { if (i) { q.name = 'Bot ' + i; q.avatar = null; q.avatarImg = null; } });
@@ -1849,7 +1876,7 @@ function playEventFx(e, info) {
 // colok +1. Tidak ada yang ditebak: semua angka berasal dari event server.
 function applyEventStep(e, info) {
   if (e.seat == null) return;
-  const loc = toLocal(e.seat, info.you), q = P[loc];
+  const loc = toLocal(e.seat, info.you, info.n), q = P[loc];
   if (!q) return;
   switch (e.type) {
     case 'draw': {
@@ -1985,7 +2012,7 @@ function onlineApply(p) {
   ONLINE.offset = v.serverNow - Date.now();
   const newRound = v.round !== ONLINE.round;
   ONLINE.round = v.round; ONLINE.view = v;
-  const info = { you: v.you, names: v.seats.map(s => s.name), target: v.target };
+  const info = { you: v.you, names: v.seats.map(s => s.name), target: v.target, n: v.seats.length };
   if (!ONLINE.botFxQ) ONLINE.botFxQ = [];
   if (newRound) ONLINE.botFxQ = []; // ronde baru: buang sisa efek bot ronde lama
   const BOT_FX = new Set(['draw', 'eat', 'meld', 'discard', 'pluck', 'timeout', 'autopilot', 'takeover']);
@@ -2163,9 +2190,10 @@ $('logBtn').onclick = () => $('log').classList.toggle('open');
 if (window.innerWidth >= 1280) $('log').classList.add('open');
 
 // ================= INITIALIZATION =================
-P = ['Anda', 'Bot 1', 'Bot 2', 'Bot 3'].map((n, i) => ({
+const PLAYER_NAMES = ['Anda', 'Bot 1', 'Bot 2', 'Bot 3'];
+const mkPlayer = (i, name) => ({
   id: i,
-  name: n,
+  name: name || PLAYER_NAMES[i],
   score: 0,
   hand: [],
   melds: [],
@@ -2177,7 +2205,16 @@ P = ['Anda', 'Bot 1', 'Bot 2', 'Bot 3'].map((n, i) => ({
   avatar: null,
   avatarImg: null,
   level: i ? LEVEL : null
-}));
+});
+P = PLAYER_NAMES.map((n, i) => mkPlayer(i, n));
+// Sesuaikan jumlah pemain + tata letak kursi (online 2/3/4; offline selalu 4).
+// Dipanggil saat game online dimulai (jumlah kursi dari view server) dan saat
+// kembali ke offline / keluar dari game online (kembali ke 4).
+function setPlayerCount(n) {
+  if (![2, 3, 4].includes(n)) n = 4;
+  if (P.length !== n) P = Array.from({ length: n }, (_, i) => P[i] || mkPlayer(i));
+  applySeatLayout(n);
+}
 applyProfile();
 
 starter = (Math.random() * 4) | 0;
