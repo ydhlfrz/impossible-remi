@@ -22,7 +22,7 @@ const D = {
     'msg.deckEndMeld': 'Tumpukan habis dan sudah ada seri di meja. Ronde selesai!',
     'msg.deckEndNone': 'Tumpukan habis lagi dan tetap belum ada seri. Ronde selesai!',
     'msg.reshuffle': 'Belum ada seri! Tumpukan habis, pool dikocok ulang (kesempatan terakhir)...',
-    'msg.discard': 'Buang 1 kartu ke pool (klik kartu).', 'msg.discardClose': ' Atau tutup ronde dengan tombol TUTUP.',
+    'msg.discard': 'Buang 1 kartu ke pool (klik kartu).', 'msg.discardClose': ' Atau tutup ronde dengan tombol TUTUP.', 'msg.noMeldClose': 'Tidak bisa TUTUP: kamu belum punya seri di meja.',
     'msg.pluck': 'Kartu lebih dari 7: Wajib mencabut 1 kartu tertutup (ditaruh di tempat denda).',
     'msg.roundOver': 'Ronde selesai! Membuka kartu semua pemain...',
     'msg.eatHint': 'Kartu pool yang menyala bisa dimakan: klik untuk makan.', 'msg.orMeld': ' Atau tekan SERIKAN untuk menurunkan seri.',
@@ -92,7 +92,7 @@ const D = {
 <li>Kartu sisa di tangan saat ronde berakhir bernilai minus (angka -5, gambar -10, As -15).</li></ul>
 <p><b>🏁 Akhir Ronde:</b></p><ul>
 <li><b>REMI:</b> semua kartu di tangan jadi seri (setelah tarik, makan, atau susun manual) → bonus +25. Ronde selesai untuk pemain itu saja; pemain lain terus bermain sampai ronde berakhir.</li>
-<li><b>CLOSED:</b> sisa 1 kartu, buang tertutup: angka +50, gambar +100, As +150. Ini mengakhiri ronde untuk semua pemain.</li>
+<li><b>CLOSED:</b> sisa 1 kartu, buang tertutup: angka +50, gambar +100, As +150. Ini mengakhiri ronde untuk semua pemain. Hanya bisa dilakukan bila kamu sudah punya seri di meja.</li>
 <li><b>Tumpukan habis:</b> jika sudah ada seri milik siapa pun, ronde selesai dan skor dihitung. Jika belum ada seri sama sekali, pool dikocok ulang sekali; bila tumpukan habis lagi dan tetap belum ada seri, ronde selesai.</li></ul>
 <p><b>🤖 Bot:</b> Easy (acak, jarang makan), Medium (cukup cerdas), Hard (menghitung kartu yang sudah terlihat, menahan As untuk set 4, menghindari denda). Semua bot memakai aturan yang sama dengan Anda.</p>
 <p><b>📜 Log Aksi:</b> tombol 📜 di kanan atas menampilkan riwayat langkah semua pemain.</p>
@@ -120,7 +120,7 @@ const D = {
     'msg.deckEndMeld': 'The deck is empty and a meld is on the table. Round over!',
     'msg.deckEndNone': 'The deck ran out again and there is still no meld. Round over!',
     'msg.reshuffle': 'No melds yet! The deck is empty, the pool is reshuffled (last chance)...',
-    'msg.discard': 'Discard 1 card to the pool (click a card).', 'msg.discardClose': ' Or close the round with the CLOSE button.',
+    'msg.discard': 'Discard 1 card to the pool (click a card).', 'msg.discardClose': ' Or close the round with the CLOSE button.', 'msg.noMeldClose': 'Cannot CLOSE: you have no meld on the table yet.',
     'msg.pluck': 'More than 7 cards: you must pluck 1 face-down card (placed in the penalty area).',
     'msg.roundOver': 'Round over! Revealing all hands...',
     'msg.eatHint': 'Glowing pool cards can be eaten: click one to eat.', 'msg.orMeld': ' Or press MELD to lay down a meld.',
@@ -190,7 +190,7 @@ const D = {
 <li>Cards left in hand at the end of the round count as minus (number -5, face -10, Ace -15).</li></ul>
 <p><b>🏁 End of Round:</b></p><ul>
 <li><b>REMI:</b> every card in your hand becomes a meld (after drawing, eating or a manual meld) → +25 bonus. The round is over for that player only; the others keep playing until the round ends.</li>
-<li><b>CLOSED:</b> with 1 card left, discard it face-down: number +50, face +100, Ace +150. This ends the round for everyone.</li>
+<li><b>CLOSED:</b> with 1 card left, discard it face-down: number +50, face +100, Ace +150. This ends the round for everyone. Only possible if you already have a meld on the table.</li>
 <li><b>Deck runs out:</b> if anyone has a meld the round ends and scores are counted. If there are no melds at all, the pool is reshuffled once; if the deck runs out again with still no meld, the round ends.</li></ul>
 <p><b>🤖 Bots:</b> Easy (random, rarely eats), Medium (fairly smart), Hard (counts seen cards, holds Aces for a set of 4, avoids penalties). Bots follow the same rules as you.</p>
 <p><b>📜 Action Log:</b> the 📜 button in the top-right shows every player's moves.</p>

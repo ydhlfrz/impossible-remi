@@ -166,7 +166,7 @@ function botMove(c, i) {
   } else if (st.phase === 'discard') {
     layBot(c, i, lvl);
     if (!s.hand.length) return declareRemi(c, i);
-    if (s.hand.length === 1 && canDiscCard(s.hand, hm(s), s.hand[0])) return doDiscard(c, i, s.hand[0], true);
+    if (s.hand.length === 1 && hm(s) && canDiscCard(s.hand, hm(s), s.hand[0])) return doDiscard(c, i, s.hand[0], true);
     doDiscard(c, i, chooseDiscard(s.hand, hm(s), lvl, botInfo(st, i)), false);
   } else if (st.phase === 'pluck') {
     doPluck(c, i, st.pluckOrder[Math.floor(rnd(st) * st.pluckOrder.length)]);
@@ -235,6 +235,7 @@ export function act(st, seat, a, now = Date.now(), o = {}) {
     }
     case 'close':
       if (!myTurn || st.phase !== 'discard') return fail('not_your_turn');
+      if (!hm(s)) return fail('no_meld_close'); // tidak boleh TUTUP sebelum punya seri di meja
       if (s.hand.length !== 1 || !canDiscCard(s.hand, hm(s), s.hand[0])) return fail('cannot_close');
       doDiscard(c, seat, s.hand[0], true); break;
     case 'pluck': {

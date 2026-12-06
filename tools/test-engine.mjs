@@ -146,6 +146,11 @@ const mkC = st => ({ st, now: T0, E: [] });
   ok('kartu tutup terungkap di hasil akhir ronde', vOther.result.closedCard && vOther.result.closedCard.r, 12); }
 { const st = fresh(1, 52); const s0 = st.seats[0]; s0.hand = [C(2, 12)]; s0.melds = [[C(0, 3), C(0, 4), C(0, 5)]]; st.cur = 0; st.phase = 'discard';
   st.seats[0].hand = [C(2, 12), C(1, 2)]; ok('tutup dengan 2 kartu ditolak', act(st, 0, { type: 'close' }).error, 'cannot_close'); }
+{ const st = fresh(1, 53); const s0 = st.seats[0]; s0.hand = [C(2, 12)]; s0.melds = []; st.cur = 0; st.phase = 'discard';
+  ok('tutup tanpa seri ditolak', act(st, 0, { type: 'close' }).error, 'no_meld_close');
+  ok('tutup tanpa seri: ronde tidak berakhir', st.phase, 'discard');
+  s0.melds = [[C(0, 3), C(0, 4), C(0, 5)]];
+  ok('tutup setelah punya seri diterima', act(st, 0, { type: 'close' }).ok); }
 
 // 11. menang & seri di puncak
 { const st = fresh(1, 61); st.target = 300;

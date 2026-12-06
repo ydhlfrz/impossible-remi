@@ -13,6 +13,7 @@ const make = (handN) => new Function(`
   let ONLINE=null; function onlineSend(){}
   let phase='discard', cur=0, hover=null, plk=[], anim=false, turns=0, ends=0;
   const P=[{id:0,hand:${JSON.stringify(mk(handN))},melds:[],pen:0,pluckedCards:[],cv:0},{id:1,hand:[],melds:[],pen:0,pluckedCards:[],cv:0},{id:2,hand:[],melds:[]},{id:3,hand:[],melds:[]}];
+  const hasMeld = p => p.melds.length > 0;
   const pool=[], queue=[], SND={play(){}}, W=()=>({x:0,z:0}), shuf=a=>a, cs=()=>'x', val=()=>5, tr=k=>k;
   let deck=[1]; function draw(){}
   function logEv(){} function render(){} function msg(){} function pop(){} function botPluck(){}
@@ -47,9 +48,16 @@ g.flush();
 ok('cabut: giliran maju sekali', g.cur, 1);
 // 4. buang kartu tertutup (CLOSED) ganda -> ronde berakhir sekali
 g = make(1);
+g.P[0].melds = [[{ s: 0, r: 3, id: 100 }, { s: 0, r: 4, id: 101 }, { s: 0, r: 5, id: 102 }]];
 g.discard(g.P[0], g.P[0].hand[0], true);
 g.discard(g.P[0], g.P[0].hand[0], true);
 ok('CLOSED ganda: endRound sekali', g.ends, 1);
+// 4b. TUTUP tanpa seri ditolak (aturan baru: tidak boleh TUTUP sebelum punya seri)
+g = make(1);
+g.discard(g.P[0], g.P[0].hand[0], true);
+ok('TUTUP tanpa seri: ronde tidak berakhir', g.ends, 0);
+ok('TUTUP tanpa seri: kartu tetap di tangan', g.P[0].hand.length, 1);
+ok('TUTUP tanpa seri: fase tetap discard', g.phase, 'discard');
 // 5. nama file gambar sesuai daftar Anda
 const rankN = new Function(`${src.match(/const rankN = .*/)[0]}; return rankN;`)();
 const suits = ['spades', 'hearts', 'diamonds', 'clubs'];
