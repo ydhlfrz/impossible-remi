@@ -92,12 +92,12 @@ ok('nama dari metadata dibersihkan dari tag', (await call('GET', '/api/me', { to
 ok('sync tidak membaca database pengguna (hanya token)', (await call('GET', '/api/rooms/sync', { token: jwt('ghost'), query: { code: 'ZZZZZZ' } })).status, 404);
 
 // ruang + notifikasi
-const tb = jwt('bob22');
-const mk = await call('POST', '/api/rooms', { token: ta, body: { target: 300 } }); const code = mk.body.code;
+const tb = jwt('bob22'), tc = jwt('car3');
+const mk = await call('POST', '/api/rooms', { token: ta, body: { target: 300, playerCount: 3 } }); const code = mk.body.code;
 await call('POST', '/api/rooms/join', { token: tb, body: { code } });
-await call('POST', '/api/rooms/start', { token: ta, body: { code } });
+await call('POST', '/api/rooms/join', { token: tc, body: { code } }); // penuh -> langsung main
 const sy = await call('GET', '/api/rooms/sync', { token: tb, query: { code } });
-ok('permainan berjalan dengan token Supabase', [sy.status, sy.body.status, sy.body.view.seats.filter(s => !s.isBot).length], [200, 'playing', 2]);
+ok('permainan berjalan dengan token Supabase', [sy.status, sy.body.status, sy.body.view.seats.filter(s => !s.isBot).length], [200, 'playing', 3]);
 ok('notifikasi dikirim tiap perubahan ruang, versi naik', [notes.length >= 3, notes.every(x => x[0] === code), notes.every((x, i) => i === 0 || x[1] >= notes[i - 1][1])], [true, true, true]);
 ok('notifikasi tidak memuat data game', notes.every(x => x.length === 2 && typeof x[1] === 'number'));
 const nBefore = notes.length; await call('GET', '/api/rooms/sync', { token: tb, query: { code } });

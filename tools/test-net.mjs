@@ -17,8 +17,10 @@ const a2 = new Net({ fetchFn, storage: a.store });
 ok('token dipulihkan dari penyimpanan', (await a2.me()).username, 'net_user1');
 let err = null; try { await new Net({ fetchFn, storage: mem() }).me(); } catch (e) { err = e; }
 ok('tanpa token -> error 401 yang terstruktur', [err && err.status, err && err.code], [401, 'unauthorized']);
-const r = await a.createRoom({ target: 300, password: 'abcd' });
-await a.startRoom(r.code);
+const r = await a.createRoom({ target: 300, password: 'abcd', playerCount: 2 });
+const b = new Net({ fetchFn, storage: mem() });
+await b.register('net_user2', 'password-net2', 'Neto');
+await b.joinRoom(r.code, 'abcd'); // penuh -> langsung main
 const updates = []; const h = a.poll(r.code, p => updates.push(p), { fast: 10, slow: 10 });
 await new Promise(res => setTimeout(res, 120)); h.stop();
 ok('polling menerima pembaruan berulang', updates.length >= 3 && updates.every(p => p.view || p.unchanged));

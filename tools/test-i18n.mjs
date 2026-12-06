@@ -14,7 +14,7 @@ const used = new Set([...main.matchAll(KEYRE), ...online.matchAll(KEYRE)].map(m 
 // keluarga kunci yang dirangkai saat jalan (auth.err.<kode>, lobby.err.<kode>, online.err.<kode>)
 const fam = (p, codes) => codes.forEach(c => used.add(p + c));
 fam('auth.err.', ['invalid_credentials', 'email_not_confirmed', 'user_already_exists', 'weak_password', 'rate', 'email', 'network', 'generic']);
-fam('lobby.err.', ['wrong_password', 'room_not_found', 'room_full', 'room_started', 'already_in_room', 'too_many_requests', 'unauthorized', 'busy', 'network', 'generic', 'bad_password']);
+fam('lobby.err.', ['wrong_password', 'room_not_found', 'room_full', 'room_started', 'already_in_room', 'too_many_requests', 'unauthorized', 'busy', 'network', 'generic', 'bad_password', 'room_not_full', 'bad_player_count']);
 fam('online.err.', ['generic', 'not_your_turn', 'invalid_eat', 'invalid_meld', 'ace_locked', 'cannot_close']);
 [...html.matchAll(/data-i18n(?:-ph|-title)?="([^"]+)"/g), ...main.matchAll(/data-i18n(?:-ph|-title)?="([^"]+)"/g)].forEach(m => used.add(m[1]));
 ['draw', 'discard', 'pluck', 'deal', 'over', 'wait'].forEach(p => used.add('ph.' + p));
