@@ -95,7 +95,10 @@ ok('sync tidak membaca database pengguna (hanya token)', (await call('GET', '/ap
 const tb = jwt('bob22'), tc = jwt('car3');
 const mk = await call('POST', '/api/rooms', { token: ta, body: { target: 300, playerCount: 3 } }); const code = mk.body.code;
 await call('POST', '/api/rooms/join', { token: tb, body: { code } });
-await call('POST', '/api/rooms/join', { token: tc, body: { code } }); // penuh -> langsung main
+await call('POST', '/api/rooms/join', { token: tc, body: { code } }); // penuh -> tetap lobi sampai host Mulai
+const sy0 = await call('GET', '/api/rooms/sync', { token: tb, query: { code } });
+ok('ruang penuh tetap lobi (tidak auto-start)', [sy0.status, sy0.body.status], [200, 'lobby']);
+await call('POST', '/api/rooms/start', { token: ta, body: { code } }); // host Mulai
 const sy = await call('GET', '/api/rooms/sync', { token: tb, query: { code } });
 ok('permainan berjalan dengan token Supabase', [sy.status, sy.body.status, sy.body.view.seats.filter(s => !s.isBot).length], [200, 'playing', 3]);
 ok('notifikasi dikirim tiap perubahan ruang, versi naik', [notes.length >= 3, notes.every(x => x[0] === code), notes.every((x, i) => i === 0 || x[1] >= notes[i - 1][1])], [true, true, true]);

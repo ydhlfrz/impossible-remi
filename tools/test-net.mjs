@@ -20,7 +20,8 @@ ok('tanpa token -> error 401 yang terstruktur', [err && err.status, err && err.c
 const r = await a.createRoom({ target: 300, password: 'abcd', playerCount: 2 });
 const b = new Net({ fetchFn, storage: mem() });
 await b.register('net_user2', 'password-net2', 'Neto');
-await b.joinRoom(r.code, 'abcd'); // penuh -> langsung main
+await b.joinRoom(r.code, 'abcd'); // penuh -> tetap lobi sampai host Mulai (tidak auto-start)
+await a.startRoom(r.code); // host Mulai -> main
 const updates = []; const h = a.poll(r.code, p => updates.push(p), { fast: 10, slow: 10 });
 await new Promise(res => setTimeout(res, 120)); h.stop();
 ok('polling menerima pembaruan berulang', updates.length >= 3 && updates.every(p => p.view || p.unchanged));

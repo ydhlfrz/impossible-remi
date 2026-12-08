@@ -44,8 +44,10 @@ function pushEvents(room, list) { for (const e of list) room.events.push({ seq: 
 
 function startGame(ctx, room) {
   // Online tanpa bot: kursi hanya dari pemain manusia yang sudah bergabung.
-  // startGame hanya dipanggil saat room penuh (addMember) atau host menekan
-  // Start setelah penuh (startRoom) — jadi semua slot sudah terisi.
+  // startGame HANYA dipanggil dari startRoom — host menekan Mulai/PLAY
+  // setelah room penuh (Des 2026, Bos 8 Des 11:45: tidak ada auto-start
+  // saat kursi terakhir terisi; joiner harus menunggu di lobby sampai
+  // host menekan PLAY). Jadi semua slot sudah terisi saat dipanggil.
   const seats = room.members.filter(Boolean).map(m => ({ uid: m.uid, name: m.name, avatar: m.avatar }));
   room.game = createGame({ seats, target: room.target, rules: ctx.cfg.rules, timers: ctx.cfg.timers });
   room.status = 'playing';
@@ -84,7 +86,8 @@ async function addMember(ctx, room, user) {
   if (i < 0) throw E(409, 'room_full');
   room.members[i] = member(user);
   await setActive(ctx, user.uid, room.code);
-  if (room.members.every(Boolean)) startGame(ctx, room);
+  // TIDAK ada auto-start di sini (Des 2026, Bos 8 Des 11:45): room yang
+  // penuh tetap di lobby sampai host menekan Mulai/PLAY (startRoom).
   await saveRoom(ctx, room);
 }
 function assertFree(user) { if (user.activeRoom) throw E(409, 'already_in_room', { code: user.activeRoom }); }
@@ -185,7 +188,8 @@ export async function actRoom(ctx, user, codeIn, action, since = 0) {
   });
 }
 // pencarian lawan otomatis: masuk lobi publik yang masih ada kursi DAN jumlah
-// pemainnya sama, atau buat baru. Penuh -> main. Tidak ada lagi isi bot.
+// pemainnya sama, atau buat baru. Penuh -> tunggu host menekan Mulai (tidak
+// ada auto-start, Des 2026). Tidak ada lagi isi bot.
 export async function quickMatch(ctx, user, o = {}) {
   const target = pickTarget(o.target ?? 300), level = pickLevel(o.level), playerCount = pickPlayerCount(o.playerCount);
   if (user.activeRoom) {

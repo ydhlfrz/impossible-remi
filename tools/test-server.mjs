@@ -57,7 +57,9 @@ ok('pemain luar tidak bisa sync', (await call('GET', '/api/rooms/sync', { token:
 ok('host tidak bisa mulai bila ruang belum penuh', (await call('POST', '/api/rooms/start', { token: A.token, body: { code } })).body.error, 'room_not_full');
 const Dora = await mkUser('dora');
 const j3 = await call('POST', '/api/rooms/join', { token: Dora.token, body: { code, password: 'rahasia' } });
-ok('pemain ke-3 masuk -> ruang penuh langsung main, 3 kursi tanpa bot', [j3.status, j3.body.status, j3.body.view.seats.length, j3.body.view.seats.filter(s => s.isBot).length], [200, 'playing', 3, 0]);
+ok('pemain ke-3 masuk -> ruang penuh TETAP di lobi (tidak auto-start)', [j3.status, j3.body.status, j3.body.lobby.members.filter(Boolean).length, j3.body.view], [200, 'lobby', 3, undefined]);
+const st3 = await call('POST', '/api/rooms/start', { token: A.token, body: { code } });
+ok('host menekan Mulai -> main, 3 kursi tanpa bot', [st3.status, st3.body.status, st3.body.view.seats.length, st3.body.view.seats.filter(s => s.isBot).length], [200, 'playing', 3, 0]);
 ok('tidak bisa masuk ruang yang sudah jalan', (await call('POST', '/api/rooms/join', { token: Cc.token, body: { code, password: 'rahasia' } })).body.error, 'room_started');
 
 // ---------- B2. jumlah pemain 2/3/4 + default ----------
@@ -66,7 +68,9 @@ ok('tidak bisa masuk ruang yang sudah jalan', (await call('POST', '/api/rooms/jo
   ok('buat ruang 2 pemain', [r2.status, r2.body.lobby.playerCount, r2.body.lobby.members.length], [201, 2, 2]);
   ok('ruang 2 pemain: host belum bisa mulai sendiri', (await call('POST', '/api/rooms/start', { token: E1.token, body: { code: r2.body.code } })).body.error, 'room_not_full');
   const j2 = await call('POST', '/api/rooms/join', { token: F1.token, body: { code: r2.body.code } });
-  ok('ruang 2 pemain penuh -> main, 2 kursi tanpa bot', [j2.body.status, j2.body.view.seats.length, j2.body.view.seats.filter(s => s.isBot).length], ['playing', 2, 0]);
+  ok('ruang 2 pemain penuh -> tetap lobi sampai host Mulai', [j2.body.status, j2.body.lobby.members.filter(Boolean).length, j2.body.view], ['lobby', 2, undefined]);
+  const st2 = await call('POST', '/api/rooms/start', { token: E1.token, body: { code: r2.body.code } });
+  ok('host Mulai -> main, 2 kursi tanpa bot', [st2.body.status, st2.body.view.seats.length, st2.body.view.seats.filter(s => s.isBot).length], ['playing', 2, 0]);
   const r4 = await call('POST', '/api/rooms', { token: (await mkUser('gita')).token, body: { target: 300, playerCount: 4 } });
   ok('buat ruang 4 pemain', [r4.body.lobby.playerCount, r4.body.lobby.members.length], [4, 4]);
   const rDef = await call('POST', '/api/rooms', { token: (await mkUser('hana')).token, body: { target: 300 } });
@@ -155,7 +159,9 @@ ok('hash sandi tidak pernah bocor', pwLeak, 0);
   ok('lobi publik 4 pemain, tanpa mulai otomatis', [mx.body.lobby.playerCount, mx.body.lobby.startAt], [4, null]);
   ok('mencari lagi saat sudah di lobi -> lobi yang sama', (await m(X)).body.code, mx.body.code);
   const mw = await m(W);
-  ok('4 pemain nyata -> langsung main tanpa bot', [mw.body.code === mx.body.code, mw.body.status, mw.body.view.seats.filter(s => !s.isBot).length], [true, 'playing', 4]);
+  ok('4 pemain nyata -> tetap lobi sampai host Mulai', [mw.body.code === mx.body.code, mw.body.status, mw.body.lobby.members.filter(Boolean).length, mw.body.view], [true, 'lobby', 4, undefined]);
+  const stw = await call('POST', '/api/rooms/start', { token: X.token, body: { code: mx.body.code } });
+  ok('host Mulai -> main, 4 kursi tanpa bot', [stw.body.status, stw.body.view.seats.filter(s => !s.isBot).length], ['playing', 4]);
   const mv = await m(V);
   ok('pemain berikutnya membuka lobi baru', [mv.body.code !== mx.body.code, mv.body.status], [true, 'lobby']);
   clock.t += 21000;
@@ -168,7 +174,9 @@ ok('hash sandi tidak pernah bocor', pwLeak, 0);
   const mt1 = await m2(T1);
   ok('cari lawan 2 pemain membuka lobi sendiri (bukan lobi 4 pemain)', [mt1.body.code !== mv.body.code, mt1.body.status, mt1.body.lobby.playerCount], [true, 'lobby', 2]);
   const mt2 = await m2(T2);
-  ok('2 pemain nyata -> langsung main tanpa bot', [mt2.body.code === mt1.body.code, mt2.body.status, mt2.body.view.seats.length, mt2.body.view.seats.filter(s => !s.isBot).length], [true, 'playing', 2, 2]);
+  ok('2 pemain nyata -> tetap lobi sampai host Mulai', [mt2.body.code === mt1.body.code, mt2.body.status, mt2.body.lobby.members.filter(Boolean).length, mt2.body.view], [true, 'lobby', 2, undefined]);
+  const stt = await call('POST', '/api/rooms/start', { token: T1.token, body: { code: mt1.body.code } });
+  ok('host Mulai -> main, 2 kursi tanpa bot', [stt.body.status, stt.body.view.seats.length, stt.body.view.seats.filter(s => !s.isBot).length], ['playing', 2, 2]);
   const m3 = await call('POST', '/api/match', { token: T3.token, body: { target: 500, playerCount: 3 } });
   ok('cari lawan 3 pemain tidak masuk lobi 2/4 pemain', [m3.body.code !== mt1.body.code, m3.body.code !== mv.body.code, m3.body.status, m3.body.lobby.playerCount], [true, true, 'lobby', 3]);
 }
